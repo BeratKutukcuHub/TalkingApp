@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="DotNetEnv" Version="3.1.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.0" />
+    <PackageReference Include="Roslynator.Analyzers" Version="4.15.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.1.4" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.0" />
+    <PackageReference Include="Hangfire.Core" Version="1.8.14" />
+    <PackageReference Include="Hangfire.SqlServer" Version="1.8.14" />
+    <PackageReference Include="Hangfire.AspNetCore" Version="1.8.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Shared\Shared.Application\Shared.Application.csproj" />
+    <ProjectReference Include="..\IdentityService\Identity.Infrastructure\Identity.Infrastructure.csproj" />
+    <ProjectReference Include="..\SubscriberService\Subscriber.Infrastructure\Subscriber.Infrastructure.csproj" />
+    <ProjectReference Include="..\OrderService\Order.Application\Order.Application.csproj" />
+    <ProjectReference Include="..\OrderService\Order.Infrastructure\Order.Infrastructure.csproj" />
+    <ProjectReference Include="..\PaymentService\Payment.Application\Payment.Application.csproj" />
+    <ProjectReference Include="..\PaymentService\Payment.Infrastructure\Payment.Infrastructure.csproj" />
+    <ProjectReference Include="..\NotificationService\Notification.Infrastructure\Notification.Infrastructure.csproj" />
+    <ProjectReference Include="..\ReportService\Report.Application\Report.Application.csproj" />
+    <ProjectReference Include="..\ReportService\Report.Infrastructure\Report.Infrastructure.csproj" />
+    <ProjectReference Include="..\AnalysticService\Analytic.Application\Analytic.Application.csproj" />
+    <ProjectReference Include="..\AnalysticService\Analytic.Infrastructure\Analytic.Infrastructure.csproj" />
+    <ProjectReference Include="..\MessageService\Message.Infrastructure\Message.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

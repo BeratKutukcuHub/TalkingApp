@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quota Limit Reached</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #1a1a1a; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #1a1a1a;">
+        <tr>
+            <td align="center" style="padding: 40px 20px;">
+                <table width="600" cellpadding="0" cellspacing="0" style="background-color: #2a2a2a; border-radius: 12px; overflow: hidden;">
+                    <tr>
+                        <td align="center" style="padding: 40px 40px 20px 40px;">
+                            <div style="font-size: 32px; font-weight: bold; color: #f59e0b;">TalkingApp</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); height: 6px;"></td>
+                    </tr>
+                    <tr>
+                        <td style="padding: 40px;">
+                            <h1 style="color: #f59e0b; font-size: 28px; margin: 0 0 20px 0; font-weight: 600;">
+                                Quota Limit Reached
+                            </h1>
+                            <p style="color: #e0e0e0; font-size: 16px; line-height: 1.6; margin: 0 0 20px 0;">
+                                Hi {{ full_name }},
+                            </p>
+                            <p style="color: #e0e0e0; font-size: 16px; line-height: 1.6; margin: 0 0 20px 0;">
+                                You've reached your {{ quota_type }} limit. Current usage: <strong style="color: #f59e0b;">{{ current_usage }}/{{ quota_limit }}</strong>.
+                            </p>
+                            <div style="background-color: #333333; border-left: 4px solid #f59e0b; padding: 20px; margin: 20px 0; border-radius: 4px;">
+                                <p style="color: #ffffff; font-size: 14px; font-weight: 600; margin: 0 0 10px 0;">
+                                    Status:
+                                </p>
+                                <p style="color: #e0e0e0; font-size: 14px; line-height: 1.5; margin: 0;">
+                                    Your quota has been fully utilized. To continue using this feature, please upgrade your plan or wait for the next billing cycle.
+                                </p>
+                            </div>
+                            <div style="background-color: #252525; padding: 20px; margin: 20px 0; border-radius: 4px;">
+                                <p style="color: #b0b0b0; font-size: 13px; line-height: 1.5; margin: 0;">
+                                    <strong style="color: #ffffff;">System Message:</strong><br>
+                                    This is an automated notification to inform you about your quota status. Upgrade your plan to get unlimited access.
+                                </p>
+                            </div>
+                            <div style="text-align: center; margin: 30px 0;">
+                                <a href="#" style="display: inline-block; background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: #ffffff; text-decoration: none; padding: 14px 40px; border-radius: 6px; font-weight: 600; font-size: 16px;">
+                                    Upgrade Plan
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="background-color: #1f1f1f; padding: 30px 40px; border-top: 1px solid #333333;">
+                            <p style="color: #808080; font-size: 12px; line-height: 1.6; margin: 0 0 10px 0; text-align: center;">
+                                © {{ year }} TalkingApp. All rights reserved.
+                            </p>
+                            <p style="color: #606060; font-size: 11px; line-height: 1.5; margin: 0; text-align: center;">
+                                This email was sent to {{ recipient_email }}. If you have any questions, please contact our support team.
+                            </p>
+                            <p style="color: #505050; font-size: 10px; line-height: 1.4; margin: 15px 0 0 0; text-align: center;">
+                                TalkingApp is a registered trademark. Licensed under MIT License.
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

@@ -1,0 +1,14 @@
+using TalkingAppMvp.APP.Message.Domain.Entities;
+using TalkingAppMvp.APP.Message.Domain.Enums;
+using TalkingAppMvp.App.Shared.Application.Interfaces;
+
+namespace TalkingAppMvp.APP.Message.Application.Interfaces;
+
+public interface IRoomService : IGenericService<Room>
+{
+    Task<Room> CreateRoomAsync(string name, RoomType type, Guid createdBy, CancellationToken cancellationToken = default);
+    Task<Room> GetRoomByIdAsync(Guid roomId, CancellationToken cancellationToken = default);
+    Task<List<Room>> GetUserRoomsAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task UpdateRoomNameAsync(Guid roomId, string newName, CancellationToken cancellationToken = default);
+    Task DeactivateRoomAsync(Guid roomId, CancellationToken cancellationToken = default);
+}

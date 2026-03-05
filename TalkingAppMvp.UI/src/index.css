@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@keyframes taLogoPulse {
+  0% {
+    opacity: 0.72;
+    transform: scale(0.96);
+    box-shadow: 0 0 0 rgba(255, 155, 81, 0.18);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 36px rgba(255, 155, 81, 0.38);
+  }
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+    box-shadow: 0 0 0 rgba(255, 155, 81, 0.18);
+  }
+}
+
+@keyframes taBlobFloat {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) scale(1.05);
+    opacity: 0.48;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.3;
+  }
+}
+
+.ta-loading-grid {
+  background-image:
+    linear-gradient(rgba(37, 52, 63, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(37, 52, 63, 0.08) 1px, transparent 1px);
+  background-size: 34px 34px;
+}
+
+.ta-loading-blob-one {
+  background: radial-gradient(circle, rgba(191, 201, 209, 0.7) 0%, rgba(191, 201, 209, 0) 72%);
+  animation: taBlobFloat 2.4s ease-in-out infinite;
+}
+
+.ta-loading-blob-two {
+  background: radial-gradient(circle, rgba(255, 155, 81, 0.58) 0%, rgba(255, 155, 81, 0) 70%);
+  animation: taBlobFloat 2.4s ease-in-out infinite reverse;
+}
+
+.ta-logo-glow {
+  background: linear-gradient(135deg, #bfc9d1 0%, #ff9b51 100%);
+  animation: taLogoPulse 1.6s ease-in-out infinite;
+}
+
+/* Recharts focus artifacts: remove outline border when clicking chart layers */
+.recharts-wrapper:focus,
+.recharts-wrapper *:focus,
+.recharts-surface:focus,
+.recharts-layer:focus,
+.recharts-sector:focus,
+.recharts-rectangle:focus,
+.recharts-dot:focus,
+.recharts-symbols:focus {
+  outline: none !important;
+}
+
+.recharts-wrapper,
+.recharts-wrapper * {
+  -webkit-tap-highlight-color: transparent;
+}
