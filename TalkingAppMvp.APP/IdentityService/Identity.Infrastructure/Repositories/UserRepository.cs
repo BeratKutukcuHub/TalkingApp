@@ -1,14 +1,14 @@
 using TalkingAppMvp.App.Shared.Infrastructure.Repositories;
 using TalkingAppMvp.APP.Identity.Application.Interfaces;
 using TalkingAppMvp.APP.Identity.Domain.Entities;
-using TalkingAppMvp.APP.Identity.Infrastructure.Persistence;
+using TalkingAppMvp.APP.ContextService.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace TalkingAppMvp.APP.Identity.Infrastructure.Repositories;
 
-public class UserRepository : GenericRepository<User, IdentityDbContext>, IUserRepository
+public class UserRepository : GenericRepository<User, BaseDatabaseContext>, IUserRepository
 {
-    public UserRepository(IdentityDbContext context) : base(context)
+    public UserRepository(BaseDatabaseContext context) : base(context)
     {
     }
 
@@ -62,5 +62,72 @@ public class UserRepository : GenericRepository<User, IdentityDbContext>, IUserR
             query = query.AsNoTracking();
 
         return await query.FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<List<User>> SearchUsersAsync(string query, CancellationToken cancellationToken)
+    {
+        return await Database.Set<User>()
+            .Where(u => !u.IsDeleted && (u.Username.Contains(query) || u.Email.Contains(query)))
+            .Take(10)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<int> GetTotalUserCountAsync(CancellationToken cancellationToken)
+    {
+        return await Database.Set<User>()
+            .Where(u => !u.IsDeleted)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<int> GetActiveUserCountAsync(CancellationToken cancellationToken)
+    {
+        return await Database.Set<User>()
+            .Where(u => !u.IsDeleted && u.IsActive)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<int> GetBannedUserCountAsync(CancellationToken cancellationToken)
+    {
+        return await Database.Set<User>()
+            .Where(u => !u.IsDeleted && u.IsBanned)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<int> GetNewUsersTodayCountAsync(CancellationToken cancellationToken)
+    {
+        var today = DateTime.UtcNow.Date;
+        return await Database.Set<User>()
+            .Where(u => !u.IsDeleted && u.CreatedAt >= today)
+            .CountAsync(cancellationToken);
+    }
+
+    public async Task<Dictionary<string, int>> GetUsersByRoleAsync(CancellationToken cancellationToken)
+    {
+        var result = await Database.Set<UserRole>()
+            .Include(ur => ur.Role)
+            .Include(ur => ur.User)
+            .Where(ur => !ur.IsDeleted && !ur.User.IsDeleted && !ur.Role.IsDeleted)
+            .GroupBy(ur => ur.Role.Name)
+            .Select(g => new { RoleName = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        return result.ToDictionary(x => x.RoleName, x => x.Count);
+    }
+
+    public async Task<Dictionary<string, int>> GetUserRegistrationsByMonthAsync(CancellationToken cancellationToken)
+    {
+        var sixMonthsAgo = DateTime.UtcNow.AddMonths(-6);
+        
+        var result = await Database.Set<User>()
+            .Where(u => !u.IsDeleted && u.CreatedAt >= sixMonthsAgo)
+            .GroupBy(u => new { u.CreatedAt.Year, u.CreatedAt.Month })
+            .Select(g => new { 
+                Month = $"{g.Key.Year}-{g.Key.Month:D2}", 
+                Count = g.Count() 
+            })
+            .ToListAsync(cancellationToken);
+
+        return result.ToDictionary(x => x.Month, x => x.Count);
     }
 }

@@ -10,4 +10,5 @@ public interface IOrderService : IGenericService<Domain.Entities.Order>
     Task<CreateOrderResponse> CreateOrderAsync(CreateOrderCommand command, CancellationToken cancellationToken);
     Task<GetOrderResponse> GetOrderByIdAsync(Guid orderId, CancellationToken cancellationToken);
     Task UpdateOrderStatusAsync(Guid orderId, Domain.Enums.OrderStatus newStatus, CancellationToken cancellationToken);
+    Task<List<Domain.Entities.Order>> GetExpiredPendingOrdersAsync(DateTime timeoutThreshold, CancellationToken cancellationToken = default);
 }

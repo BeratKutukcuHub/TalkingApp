@@ -1,6 +1,8 @@
 using Hangfire;
 using Hangfire.SqlServer;
-using TalkingAppMvp.APP.TalkingApp.API.Jobs;
+using TalkingAppMvp.App.Shared.Application.Interfaces;
+using TalkingAppMvp.APP.Subscriber.Application.Jobs;
+using TalkingAppMvp.APP.Order.Application.Jobs;
 
 namespace TalkingAppMvp.APP.TalkingApp.API.Extensions;
 
@@ -24,7 +26,6 @@ public static class HangfireExtension
             }));
 
         services.AddHangfireServer();
-        services.AddScoped<SalesReportJob>();
 
         return services;
     }
@@ -34,11 +35,17 @@ public static class HangfireExtension
         var dashboardPath = configuration.GetValue<string>("Hangfire:DashboardPath") ?? "/hangfire";
         app.UseHangfireDashboard(dashboardPath);
 
-        var cronExpression = configuration.GetValue<string>("Hangfire:SalesReport:CronExpression") ?? "0 0 1 * *";
-        RecurringJob.AddOrUpdate<SalesReportJob>(
-            "monthly-sales-report",
-            job => job.GenerateMonthlySalesReportAsync(),
-            cronExpression);
+        var recurringJobManager = app.ApplicationServices.GetRequiredService<IRecurringJobManager>();
+
+        recurringJobManager.AddOrUpdate<MonthlyUsageResetJob>(
+            "monthly-usage-reset",
+            job => job.WorkAsync(),
+            "0 0 1 * *");
+
+        recurringJobManager.AddOrUpdate<PendingOrderTimeoutJob>(
+            "pending-order-timeout",
+            job => job.WorkAsync(),
+            "*/5 * * * *");
 
         return app;
     }

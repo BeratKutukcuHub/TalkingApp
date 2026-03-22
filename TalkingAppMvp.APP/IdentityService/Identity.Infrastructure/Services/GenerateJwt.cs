@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using TalkingAppMvp.APP.Identity.Application.Configuration;
 using TalkingAppMvp.APP.Identity.Application.Interfaces;
+using TalkingAppMvp.APP.Identity.Domain.Entities;
 
 namespace TalkingAppMvp.APP.Identity.Infrastructure.Services;
 
@@ -17,13 +18,16 @@ public class GenerateJwt : IGenerateJwt
         _jwtConfiguration = jwtConfiguration.Value;
     }
 
-    public string GenerateAccessToken(Guid userId, string email, List<string> roles)
+    public string GenerateAccessToken(User user, List<string> roles)
     {
         var claims = new List<Claim>
         {
-            new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
-            new Claim(ClaimTypes.Email, email),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(ClaimTypes.Email, user.Email),
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new Claim(ClaimTypes.Name, user.Username),
+            new Claim("PlanId", user.PlanId.ToString()),
+            new Claim(ClaimTypes.MobilePhone, user.PhoneNumber ?? string.Empty),
         };
 
         foreach (var role in roles)

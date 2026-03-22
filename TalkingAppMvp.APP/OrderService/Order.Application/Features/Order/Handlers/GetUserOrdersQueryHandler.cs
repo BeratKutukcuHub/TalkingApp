@@ -17,7 +17,7 @@ public class GetUserOrdersQueryHandler : BaseHandler<GetUserOrdersQuery, List<Ge
 
     public GetUserOrdersQueryHandler(
         IOrderService orderService,
-        IHandlerContext context)
+        IServiceContext context)
         : base(context)
     {
         _orderService = orderService;

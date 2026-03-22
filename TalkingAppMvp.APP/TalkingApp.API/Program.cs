@@ -11,12 +11,17 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Host.UseSharedInfrastructure(builder.Configuration);
 
 builder.Services.AddAllServices(builder.Configuration);
+builder.Services.AddModuleSharedServices();
+
+builder.Services.AddControllers();
+builder.Services.AddMemoryCache();
+
 builder.Services.AddCORSExtension(builder.Configuration);
 builder.Services.AddAuthenticationExtension(builder.Configuration);
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiting();
 builder.Services.AddHangfireExtension(builder.Configuration);
 
-builder.Services.AddControllers();
 builder.Services.AddSwaggerExtension();
 builder.Services.AddHttpClient();
 builder.Services.AddHttpContextAccessor();
@@ -27,17 +32,26 @@ var app = builder.Build();
 
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<GlobalExceptionHandlerMiddleware>();
-app.UseMiddleware<HubAuthenticationMiddleware>();
 
-app.UseCors();
+app.UseCors("CorsPolicy");
+
+app.UseRateLimiting();
+
+app.UseAuthentication();
 app.UseAuthorization();
+
+
 app.UseStaticFiles();
 app.UseSwaggerUI();
 app.UseHangfireExtension(builder.Configuration);
 
 app.MapSwagger();
 app.MapControllers();
-app.MapHub<MessageHub>("/messagehub");
+app.MapHub<MessageHub>("/messagehub").RequireCors("CorsPolicy");
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHttpsRedirection();
+}
+
 app.Run();

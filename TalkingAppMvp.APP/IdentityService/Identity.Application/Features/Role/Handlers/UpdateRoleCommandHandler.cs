@@ -11,7 +11,7 @@ public class UpdateRoleCommandHandler : BaseHandler<UpdateRoleCommand, UpdateRol
     private readonly IRoleService _roleService;
 
     public UpdateRoleCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IRoleService roleService)
         : base(context)
     {

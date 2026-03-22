@@ -1,4 +1,4 @@
-using MassTransit;
+
 using TalkingAppMvp.APP.Subscriber.Application.Interfaces;
 using TalkingAppMvp.APP.Subscriber.Domain.Entities;
 using TalkingAppMvp.APP.Subscriber.Domain.Exceptions;
@@ -14,17 +14,16 @@ namespace TalkingAppMvp.APP.Subscriber.Application.Services;
 public class PlanService : GenericService<Plan>, IPlanService
 {
     private readonly IPlanRepository _planRepository;
-    private readonly IPublishEndpoint _publishEndpoint;
+    
 
     public PlanService(
         IPlanRepository repository,
         IServiceContext context,
-        ILogSerilog<Plan> logger,
-        IPublishEndpoint publishEndpoint)
+        ILogSerilog<Plan> logger)
         : base(repository, context, logger)
     {
         _planRepository = repository;
-        _publishEndpoint = publishEndpoint;
+        
     }
 
     public async Task<Plan> CreatePlanAsync(
@@ -46,37 +45,39 @@ public class PlanService : GenericService<Plan>, IPlanService
                 nameof(CreatePlanAsync));
         }
 
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
-
         try
         {
             var plan = new Plan(name, description, price, durationInDays, limits);
             plan.SetAuditInfo(Context.CurrentUser.Id);
 
             await _planRepository.AddAsync(plan, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Subscriber",
-                EntityName: nameof(Plan),
-                EntityId: plan.Id.ToString(),
-                Action: "CREATE",
-                OldValues: null,
-                NewValues: $"Name: {name}, Price: {price}",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: null,
-                UserAgent: null
-            ), cancellationToken);
-
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             Logger.Information("Plan created successfully - PlanId: {PlanId}, Name: {PlanName}", new LogSource(nameof(PlanService), nameof(CreatePlanAsync)), plan.Id, plan.Name);
+
+            // Event publishing after successful creation
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Subscriber",
+                    EntityName: nameof(Plan),
+                    EntityId: plan.Id.ToString(),
+                    Action: "CREATE",
+                    OldValues: null,
+                    NewValues: $"Name: {name}, Price: {price}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: null,
+                    UserAgent: null
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(PlanService), nameof(CreatePlanAsync)));
+            }
 
             return plan;
         }
         catch
         {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
             throw;
         }
     }
@@ -91,8 +92,6 @@ public class PlanService : GenericService<Plan>, IPlanService
         CancellationToken cancellationToken)
     {
         Logger.Information("Updating plan: {PlanId}", new LogSource(nameof(PlanService), nameof(UpdatePlanAsync)), planId);
-
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
 
         try
         {
@@ -120,29 +119,33 @@ public class PlanService : GenericService<Plan>, IPlanService
             plan.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
 
             await _planRepository.UpdateAsync(plan, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Subscriber",
-                EntityName: nameof(Plan),
-                EntityId: plan.Id.ToString(),
-                Action: "UPDATE",
-                OldValues: null,
-                NewValues: $"Name: {name}, Price: {price}",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: null,
-                UserAgent: null
-            ), cancellationToken);
-
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             Logger.Information("Plan updated successfully - PlanId: {PlanId}", new LogSource(nameof(PlanService), nameof(UpdatePlanAsync)), plan.Id);
+
+            // Event publishing after successful update
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Subscriber",
+                    EntityName: nameof(Plan),
+                    EntityId: plan.Id.ToString(),
+                    Action: "UPDATE",
+                    OldValues: null,
+                    NewValues: $"Name: {name}, Price: {price}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: null,
+                    UserAgent: null
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(PlanService), nameof(UpdatePlanAsync)));
+            }
 
             return plan;
         }
         catch
         {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
             throw;
         }
     }
@@ -150,8 +153,6 @@ public class PlanService : GenericService<Plan>, IPlanService
     public async Task<Plan> ActivatePlanAsync(Guid planId, CancellationToken cancellationToken)
     {
         Logger.Information("Activating plan: {PlanId}", new LogSource(nameof(PlanService), nameof(ActivatePlanAsync)), planId);
-
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
 
         try
         {
@@ -170,29 +171,33 @@ public class PlanService : GenericService<Plan>, IPlanService
             plan.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
 
             await _planRepository.UpdateAsync(plan, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Subscriber",
-                EntityName: nameof(Plan),
-                EntityId: plan.Id.ToString(),
-                Action: "ACTIVATE",
-                OldValues: $"IsActive: false",
-                NewValues: $"IsActive: true",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: null,
-                UserAgent: null
-            ), cancellationToken);
-
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             Logger.Information("Plan activated successfully - PlanId: {PlanId}", new LogSource(nameof(PlanService), nameof(ActivatePlanAsync)), plan.Id);
+
+            // Event publishing after successful activation
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Subscriber",
+                    EntityName: nameof(Plan),
+                    EntityId: plan.Id.ToString(),
+                    Action: "ACTIVATE",
+                    OldValues: $"IsActive: false",
+                    NewValues: $"IsActive: true",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: null,
+                    UserAgent: null
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(PlanService), nameof(ActivatePlanAsync)));
+            }
 
             return plan;
         }
         catch
         {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
             throw;
         }
     }
@@ -200,8 +205,6 @@ public class PlanService : GenericService<Plan>, IPlanService
     public async Task<Plan> DeactivatePlanAsync(Guid planId, CancellationToken cancellationToken)
     {
         Logger.Information("Deactivating plan: {PlanId}", new LogSource(nameof(PlanService), nameof(DeactivatePlanAsync)), planId);
-
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
 
         try
         {
@@ -220,39 +223,48 @@ public class PlanService : GenericService<Plan>, IPlanService
             plan.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
 
             await _planRepository.UpdateAsync(plan, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Subscriber",
-                EntityName: nameof(Plan),
-                EntityId: plan.Id.ToString(),
-                Action: "DEACTIVATE",
-                OldValues: $"IsActive: true",
-                NewValues: $"IsActive: false",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: null,
-                UserAgent: null
-            ), cancellationToken);
-
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             Logger.Information("Plan deactivated successfully - PlanId: {PlanId}", new LogSource(nameof(PlanService), nameof(DeactivatePlanAsync)), plan.Id);
+
+            // Event publishing after successful deactivation
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Subscriber",
+                    EntityName: nameof(Plan),
+                    EntityId: plan.Id.ToString(),
+                    Action: "DEACTIVATE",
+                    OldValues: $"IsActive: true",
+                    NewValues: $"IsActive: false",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: null,
+                    UserAgent: null
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(PlanService), nameof(DeactivatePlanAsync)));
+            }
 
             return plan;
         }
         catch
         {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
             throw;
         }
     }
 
     public async Task<List<Plan>> GetAllActivePlansAsync(CancellationToken cancellationToken)
     {
-        Logger.Information("Getting all active plans", new LogSource(nameof(PlanService), nameof(GetAllActivePlansAsync)));
         return await _planRepository.GetAllActiveAsync(cancellationToken);
     }
+
+    public async Task<List<Plan>> GetActivePlansAsync(CancellationToken cancellationToken)
+    {
+        return await GetAllActivePlansAsync(cancellationToken);
+    }
 }
+
 
 
 

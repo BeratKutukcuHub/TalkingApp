@@ -1,13 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using TalkingAppMvp.App.Shared.Infrastructure.Repositories;
 using TalkingAppMvp.APP.Payment.Application.Interfaces;
-using TalkingAppMvp.APP.Payment.Infrastructure.Persistence;
+using TalkingAppMvp.APP.ContextService.Persistence;
 
 namespace TalkingAppMvp.APP.Payment.Infrastructure.Repositories;
 
-public class PaymentRepository : GenericRepository<Domain.Entities.Payment, PaymentDbContext>, IPaymentRepository
+public class PaymentRepository : GenericRepository<Domain.Entities.Payment, BaseDatabaseContext>, IPaymentRepository
 {
-    public PaymentRepository(PaymentDbContext context) : base(context)
+    public PaymentRepository(BaseDatabaseContext context) : base(context)
     {
     }
 

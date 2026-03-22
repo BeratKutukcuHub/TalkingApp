@@ -11,6 +11,7 @@ public class RoomMember : AggregateRoot
     public DateTime JoinedAt { get; private set; }
     public bool IsActive { get; private set; }
     public DateTime? LastReadAt { get; private set; }
+    public int LastReadSequenceNumber { get; private set; }
 
     private RoomMember() { }
 
@@ -46,6 +47,12 @@ public class RoomMember : AggregateRoot
 
     public void UpdateLastRead()
     {
+        LastReadAt = DateTime.UtcNow;
+    }
+
+    public void UpdateLastReadSequence(int sequenceNumber)
+    {
+        LastReadSequenceNumber = sequenceNumber;
         LastReadAt = DateTime.UtcNow;
     }
 }

@@ -11,6 +11,7 @@ public interface ISubscriptionService : IGenericService<Subscription>
     Task<Subscription> CancelSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken);
     Task<Subscription> AttachPlanToUserAsync(Guid userId, Guid planId, CancellationToken cancellationToken);
     Task<(bool Success, int? RemainingLimit, string? ErrorMessage)> UpdateUsageAsync(Guid userId, Guid planId, UsageType usageType, CancellationToken cancellationToken);
+    Task<int> ResetAllSubscriptionUsageAsync(CancellationToken cancellationToken = default);
 }
 
 

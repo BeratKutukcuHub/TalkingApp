@@ -11,7 +11,7 @@ public class GetUserRolesQueryHandler : BaseHandler<GetUserRolesQuery, List<GetR
     private readonly IUserService _userService;
 
     public GetUserRolesQueryHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IUserService userService)
         : base(context)
     {

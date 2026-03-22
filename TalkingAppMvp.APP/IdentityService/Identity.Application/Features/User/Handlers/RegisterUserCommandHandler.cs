@@ -14,7 +14,7 @@ public class RegisterUserCommandHandler : BaseHandler<RegisterUserCommand, Regis
     private readonly DefaultPlanConfiguration _defaultPlanConfig;
 
     public RegisterUserCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IUserService userService,
         IOptions<DefaultPlanConfiguration> defaultPlanConfig)
         : base(context)

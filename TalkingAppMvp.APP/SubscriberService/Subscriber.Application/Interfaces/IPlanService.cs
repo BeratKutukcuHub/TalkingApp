@@ -26,6 +26,7 @@ public interface IPlanService : IGenericService<Plan>
     Task<Plan> ActivatePlanAsync(Guid planId, CancellationToken cancellationToken);
     Task<Plan> DeactivatePlanAsync(Guid planId, CancellationToken cancellationToken);
     Task<List<Plan>> GetAllActivePlansAsync(CancellationToken cancellationToken);
+    Task<List<Plan>> GetActivePlansAsync(CancellationToken cancellationToken);
 }
 
 

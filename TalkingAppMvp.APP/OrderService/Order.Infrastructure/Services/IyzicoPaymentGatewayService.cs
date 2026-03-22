@@ -3,7 +3,6 @@ using TalkingAppMvp.App.Shared.Application.Interfaces;
 using TalkingAppMvp.APP.Order.Application.Interfaces;
 using TalkingAppMvp.APP.Order.Infrastructure.Configuration;
 using System.Text;
-using System.Text.Json;
 
 namespace TalkingAppMvp.APP.Order.Infrastructure.Services;
 
@@ -12,15 +11,18 @@ public class IyzicoPaymentGatewayService : IPaymentGatewayService
     private readonly IyzicoSettings _settings;
     private readonly HttpClient _httpClient;
     private readonly ILogSerilog<IyzicoPaymentGatewayService> _logger;
+    private readonly ICurrentUser _currentUser;
 
     public IyzicoPaymentGatewayService(
         IOptions<IyzicoSettings> settings,
         HttpClient httpClient,
-        ILogSerilog<IyzicoPaymentGatewayService> logger)
+        ILogSerilog<IyzicoPaymentGatewayService> logger,
+        ICurrentUser currentUser)
     {
         _settings = settings.Value;
         _httpClient = httpClient;
         _logger = logger;
+        _currentUser = currentUser;
     }
 
     public async Task<(bool Success, string PaymentUrl, string ErrorMessage)> InitializePaymentAsync(
@@ -31,7 +33,6 @@ public class IyzicoPaymentGatewayService : IPaymentGatewayService
         string buyerName,
         string buyerSurname,
         string buyerEmail,
-        string buyerPhone,
         string buyerAddress,
         string buyerCity,
         string buyerCountry,
@@ -57,11 +58,11 @@ public class IyzicoPaymentGatewayService : IPaymentGatewayService
                     id = conversationId,
                     name = buyerName,
                     surname = buyerSurname,
-                    gsmNumber = buyerPhone,
+                    gsmNumber = _currentUser.PhoneNumber,
                     email = buyerEmail,
                     identityNumber = "11111111111",
                     registrationAddress = buyerAddress,
-                    ip = "85.34.78.112",
+                    ip = _currentUser.IpAddress,
                     city = buyerCity,
                     country = buyerCountry
                 },
@@ -92,7 +93,7 @@ public class IyzicoPaymentGatewayService : IPaymentGatewayService
                 }
             };
 
-            var jsonRequest = JsonSerializer.Serialize(request);
+            var jsonRequest = Serializer.Serialize(request);
             var content = new StringContent(jsonRequest, Encoding.UTF8, "application/json");
             
             _httpClient.DefaultRequestHeaders.Clear();
@@ -101,7 +102,7 @@ public class IyzicoPaymentGatewayService : IPaymentGatewayService
 
             var response = await _httpClient.PostAsync($"{_settings.BaseUrl}/payment/iyzipos/checkoutform/initialize/auth/ecom", content, cancellationToken);
             var responseContent = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = JsonSerializer.Deserialize<IyzicoResponse>(responseContent);
+            var result = Serializer.Deserialize<IyzicoResponse>(responseContent);
 
             if (result?.Status == "success" && !string.IsNullOrEmpty(result.PaymentPageUrl))
             {

@@ -11,7 +11,7 @@ public class LoginUserCommandHandler : BaseHandler<LoginUserCommand, LoginUserRe
     private readonly IUserService _userService;
 
     public LoginUserCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IUserService userService)
         : base(context)
     {
@@ -25,7 +25,18 @@ public class LoginUserCommandHandler : BaseHandler<LoginUserCommand, LoginUserRe
             request.Password,
             cancellationToken);
 
-        return new LoginUserResponse(userId, accessToken, refreshToken);
+        // Get user details for response
+        var user = await _userService.GetByIdWithRolesAsync(userId, cancellationToken);
+        var roles = user?.UserRoles.Select(ur => ur.Role.Name).ToList() ?? new List<string>();
+
+        return new LoginUserResponse(
+            userId, 
+            accessToken, 
+            refreshToken,
+            user?.Email ?? request.EmailOrUsername,
+            user?.Username ?? "",
+            roles
+        );
     }
 }
 

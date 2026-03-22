@@ -2,13 +2,13 @@ using Microsoft.EntityFrameworkCore;
 using TalkingAppMvp.App.Shared.Infrastructure.Repositories;
 using TalkingAppMvp.APP.Report.Application.Interfaces;
 using TalkingAppMvp.APP.Report.Domain.Enums;
-using TalkingAppMvp.APP.Report.Infrastructure.Persistence;
+using TalkingAppMvp.APP.ContextService.Persistence;
 
 namespace TalkingAppMvp.APP.Report.Infrastructure.Repositories;
 
-public class ReportRepository : GenericRepository<Domain.Entities.Report, ReportDbContext>, IReportRepository
+public class ReportRepository : GenericRepository<Domain.Entities.Report, BaseDatabaseContext>, IReportRepository
 {
-    public ReportRepository(ReportDbContext context) : base(context)
+    public ReportRepository(BaseDatabaseContext context) : base(context)
     {
     }
 

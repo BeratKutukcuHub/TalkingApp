@@ -10,6 +10,7 @@ public interface ISubscriptionRepository : IGenericRepository<Subscription>
     Task<bool> HasActiveSubscriptionAsync(Guid userId, CancellationToken cancellationToken);
     Task<List<Subscription>> GetExpiredSubscriptionsAsync(CancellationToken cancellationToken);
     Task<Subscription?> GetByUserIdWithPlanAsync(Guid userId, CancellationToken cancellationToken, bool tracking = false);
+    Task<List<Subscription>> GetAllActiveSubscriptionsAsync(CancellationToken cancellationToken, bool tracking = true);
 }
 
 

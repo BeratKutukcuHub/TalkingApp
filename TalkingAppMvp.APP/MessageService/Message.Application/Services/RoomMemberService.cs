@@ -7,9 +7,11 @@ using TalkingAppMvp.App.Shared.Application.Providers;
 using TalkingAppMvp.App.Shared.Application.Services;
 using MediatR;
 using TalkingAppMvp.App.Shared.Application.Enums;
-using TalkingAppMvp.APP.Subscriber.Application.Features.Subscription.Queries_Commands;
 using TalkingAppMvp.App.Shared.Application.Events.Subscriber;
-using MassTransit;
+using TalkingAppMvp.App.Shared.Application.Events.Message;
+using TalkingAppMvp.App.Shared.Domain;
+using TalkingAppMvp.App.Shared.Domain.Exceptions;
+
 
 namespace TalkingAppMvp.APP.Message.Application.Services;
 
@@ -17,22 +19,21 @@ public class RoomMemberService : GenericService<RoomMember>, IRoomMemberService
 {
     private readonly IRoomMemberRepository _repository;
     private readonly IRoomRepository _roomRepository;
-    private readonly IMediator _mediator;
-    private readonly IPublishEndpoint _publishEndpoint;
+    private readonly ISubscriptionQueryService _subscriptionQueryService;
+    
 
     public RoomMemberService(
         IRoomMemberRepository repository,
         IRoomRepository roomRepository,
+        ISubscriptionQueryService subscriptionQueryService,
         IServiceContext context,
-        ILogSerilog<RoomMember> logger,
-        IMediator mediator,
-        IPublishEndpoint publishEndpoint)
+        ILogSerilog<RoomMember> logger)
         : base(repository, context, logger)
     {
         _repository = repository;
         _roomRepository = roomRepository;
-        _mediator = mediator;
-        _publishEndpoint = publishEndpoint;
+        _subscriptionQueryService = subscriptionQueryService;
+        
     }
 
     public async Task<RoomMember> AddMemberAsync(Guid roomId, Guid userId, MemberRole role, CancellationToken cancellationToken = default)
@@ -42,18 +43,23 @@ public class RoomMemberService : GenericService<RoomMember>, IRoomMemberService
 
         try
         {
-            var usageCheckCommand = new UpdateSubscriberUsageCommand(
-                Context.CurrentUser.Id,
-                Context.CurrentUser.PlanId,
-                UsageType.RoomJoined
-            );
+            var usage = await _subscriptionQueryService
+                .GetUserSubscriptionUsageAsync(Context.CurrentUser.Id, cancellationToken);
 
-            var usageResult = await _mediator.Send(usageCheckCommand, cancellationToken);
-
-            if (!usageResult.Success)
+            if (usage == null)
             {
-                Logger.Warning($"Room join limit exceeded for user: {userId}. {usageResult.ErrorMessage}", logSource);
-                throw new InvalidOperationException(usageResult.ErrorMessage ?? "Room join limit exceeded");
+                throw new UsageLimitExceededException(
+                    "Subscription not found",
+                    nameof(RoomMemberService),
+                    nameof(AddMemberAsync));
+            }
+
+            if (usage.CurrentJoinToRoomUsage >= usage.MaxJoinToRoom)
+            {
+                throw new UsageLimitExceededException(
+                    $"Room join limit exceeded. Current: {usage.CurrentJoinToRoomUsage}, Max: {usage.MaxJoinToRoom}",
+                    nameof(RoomMemberService),
+                    nameof(AddMemberAsync));
             }
 
             await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
@@ -72,15 +78,33 @@ public class RoomMemberService : GenericService<RoomMember>, IRoomMemberService
             room.IncrementMemberCount();
             await _roomRepository.UpdateAsync(room, cancellationToken);
 
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
-            await _publishEndpoint.Publish(new RoomJoinedEvent(
-                Context.CurrentUser.Id,
-                Context.CurrentUser.PlanId,
-                DateTime.UtcNow,
-                roomId
-            ), cancellationToken);
+            try
+            {
+                await Context.MessageBus.PublishAsync(new RoomJoinedEvent(
+                    Context.CurrentUser.Id,
+                    Context.CurrentUser.PlanId,
+                    DateTime.UtcNow,
+                    roomId
+                ), cancellationToken);
+
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Message",
+                    EntityName: nameof(RoomMember),
+                    EntityId: member.Id.ToString(),
+                    Action: "JOIN",
+                    OldValues: null,
+                    NewValues: $"RoomId: {roomId}, UserId: {userId}, Role: {role}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, logSource);
+            }
 
             Logger.Information($"Successfully added member to room", logSource);
             return member;
@@ -116,8 +140,32 @@ public class RoomMemberService : GenericService<RoomMember>, IRoomMemberService
                 await _roomRepository.UpdateAsync(room, cancellationToken);
             }
 
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
+
+            try
+            {
+                await Context.MessageBus.PublishAsync(new RoomMemberLeftEvent(
+                    roomId,
+                    userId,
+                    DateTime.UtcNow
+                ), cancellationToken);
+
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Message",
+                    EntityName: nameof(RoomMember),
+                    EntityId: member.Id.ToString(),
+                    Action: "LEAVE",
+                    OldValues: null,
+                    NewValues: $"RoomId: {roomId}, UserId: {userId}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, logSource);
+            }
 
             Logger.Information($"Successfully removed member from room", logSource);
         }
@@ -142,11 +190,31 @@ public class RoomMemberService : GenericService<RoomMember>, IRoomMemberService
             if (member == null)
                 throw new RoomMemberNotFoundException(userId, nameof(RoomMemberService), nameof(UpdateMemberRoleAsync));
 
+            var oldRole = member.Role.ToString();
+            
             member.UpdateRole(newRole);
             await _repository.UpdateAsync(member, cancellationToken);
 
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
+
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Message",
+                    EntityName: nameof(RoomMember),
+                    EntityId: member.Id.ToString(),
+                    Action: "UPDATE_ROLE",
+                    OldValues: $"Role: {oldRole}",
+                    NewValues: $"Role: {newRole}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, logSource);
+            }
 
             Logger.Information($"Successfully updated member role", logSource);
         }
@@ -169,6 +237,28 @@ public class RoomMemberService : GenericService<RoomMember>, IRoomMemberService
         return member != null && member.IsActive;
     }
 
+    public async Task<bool> IsUserMemberOfRoomAsync(Guid userId, Guid roomId, CancellationToken cancellationToken = default)
+    {
+        var member = await _repository.GetMemberAsync(roomId, userId, cancellationToken);
+        return member != null && member.IsActive;
+    }
+
+    public async Task<List<object>> GetUserRoomsWithDetailsAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomMemberService), nameof(GetUserRoomsWithDetailsAsync));
+        Logger.Information($"Getting rooms for user: {userId}", logSource);
+
+        return await _repository.GetUserRoomsWithDetailsAsync(userId, cancellationToken);
+    }
+
+    public async Task<List<object>> GetRoomUsersWithDetailsAsync(Guid roomId, CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomMemberService), nameof(GetRoomUsersWithDetailsAsync));
+        Logger.Information($"Getting users for room: {roomId}", logSource);
+
+        return await _repository.GetRoomUsersWithDetailsAsync(roomId, cancellationToken);
+    }
+
     public async Task UpdateLastReadAsync(Guid roomId, Guid userId, CancellationToken cancellationToken = default)
     {
         var logSource = new LogSource(nameof(RoomMemberService), nameof(UpdateLastReadAsync));
@@ -182,7 +272,6 @@ public class RoomMemberService : GenericService<RoomMember>, IRoomMemberService
             {
                 member.UpdateLastRead();
                 await _repository.UpdateAsync(member, cancellationToken);
-                await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
             }
 
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
@@ -194,4 +283,94 @@ public class RoomMemberService : GenericService<RoomMember>, IRoomMemberService
             throw;
         }
     }
+
+    public async Task UpdateLastReadSequenceAsync(Guid roomId, Guid userId, int lastReadSequenceNumber, CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomMemberService), nameof(UpdateLastReadSequenceAsync));
+        Logger.Information($"Updating last read sequence for user {userId} in room {roomId} to sequence {lastReadSequenceNumber}", logSource);
+
+        try
+        {
+            await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+
+            var member = await _repository.GetMemberAsync(roomId, userId, cancellationToken);
+            if (member != null)
+            {
+                member.UpdateLastReadSequence(lastReadSequenceNumber);
+                await _repository.UpdateAsync(member, cancellationToken);
+            }
+
+            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
+            Logger.Information($"Successfully updated last read sequence", logSource);
+        }
+        catch (Exception ex)
+        {
+            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
+            Logger.Error($"Error updating last read sequence: {ex.Message}", ex, logSource);
+            throw;
+        }
+    }
+
+    public async Task<List<Room>> GetUserRoomsAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomMemberService), nameof(GetUserRoomsAsync));
+        Logger.Information($"Getting rooms for user: {userId}", logSource);
+
+        return await _repository.GetUserRoomsAsync(userId, cancellationToken);
+    }
+
+    public async Task RemoveUserFromRoomAsync(Guid roomId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomMemberService), nameof(RemoveUserFromRoomAsync));
+        Logger.Information($"Admin removing user {userId} from room {roomId}", logSource);
+
+        try
+        {
+            await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+
+            var member = await _repository.GetMemberAsync(roomId, userId, cancellationToken);
+            if (member == null)
+                throw new RoomMemberNotFoundException(userId, nameof(RoomMemberService), nameof(RemoveUserFromRoomAsync));
+
+            member.Leave();
+            await _repository.UpdateAsync(member, cancellationToken);
+
+            var room = await _roomRepository.GetByIdAsync(roomId, cancellationToken);
+            if (room != null)
+            {
+                room.DecrementMemberCount();
+                await _roomRepository.UpdateAsync(room, cancellationToken);
+            }
+
+            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
+
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Message",
+                    EntityName: nameof(RoomMember),
+                    EntityId: member.Id.ToString(),
+                    Action: "ADMIN_REMOVE",
+                    OldValues: null,
+                    NewValues: $"RoomId: {roomId}, UserId: {userId}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, logSource);
+            }
+
+            Logger.Information($"Successfully removed user from room by admin", logSource);
+        }
+        catch (Exception ex)
+        {
+            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
+            Logger.Error($"Error removing user from room: {ex.Message}", ex, logSource);
+            throw;
+        }
+    }
 }
+

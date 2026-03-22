@@ -1,9 +1,12 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using TalkingAppMvp.App.Shared.Application.Providers;
 using TalkingAppMvp.App.Shared.Domain.Exceptions;
 using TalkingAppMvp.APP.Identity.Application.Features.User.Queries_Commands;
+using TalkingAppMvp.APP.Identity.Application.Interfaces;
 using TalkingAppMvp.APP.TalkingApp.API.Extensions;
+using TalkingAppMvp.APP.TalkingApp.API.RequestDtos.Identity;
 
 namespace TalkingAppMvp.APP.TalkingApp.API.Controllers;
 
@@ -13,10 +16,14 @@ namespace TalkingAppMvp.APP.TalkingApp.API.Controllers;
 public class UserManagementController : ControllerBase
 {
     private readonly IMediator _mediator;
+    private readonly IUserQueryService _userQueryService;
 
-    public UserManagementController(IMediator mediator)
+    public UserManagementController(
+        IMediator mediator,
+        IUserQueryService userQueryService)
     {
         _mediator = mediator;
+        _userQueryService = userQueryService;
     }
 
     [HttpGet("{id:guid}")]
@@ -42,5 +49,34 @@ public class UserManagementController : ControllerBase
             Datas = result
         };
         return await this.ToDynamicResponse(response);
+    }
+
+    [HttpPost("search")]
+    public async Task<IActionResult> SearchUsers(
+        [FromBody] SearchUsersRequest request,
+        CancellationToken cancellationToken)
+    {
+        var filter = new UserSearchFilter(
+            request.SearchTerm,
+            request.MinAge,
+            request.MaxAge,
+            request.Gender,
+            request.PlanId,
+            request.Email,
+            request.FirstName,
+            request.LastName,
+            request.Username,
+            request.IsActive
+        );
+
+        var pagination = Pagination.PaginationRequest(request.PageNumber, request.PageSize);
+        var result = await _userQueryService.SearchUsersAsync(filter, pagination, cancellationToken);
+
+        return await this.ToDynamicResponse(new ResponseType<object>
+        {
+            StatusCode = 200,
+            Code = "USERS_FOUND",
+            Datas = result
+        });
     }
 }

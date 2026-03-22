@@ -1,29 +1,20 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Serilog;
-using TalkingAppMvp.App.Shared.Application.Interfaces;
-using TalkingAppMvp.App.Shared.Infrastructure.Concrete;
 using TalkingAppMvp.App.Shared.Infrastructure.Configuration;
+using TalkingAppMvp.App.Shared.Infrastructure.Concrete;
+using TalkingAppMvp.App.Shared.Application.Interfaces;
 
 namespace TalkingAppMvp.App.Shared.Infrastructure
 {
     public static class SharedInrastructureDependencyInjection
     {
-        public static IServiceCollection AddSharedInfrastructure<TContext>(this IServiceCollection services, IConfiguration configuration) 
-        where TContext : DbContext
+        public static IServiceCollection AddSharedInfrastructure(this IServiceCollection services,
+        IConfiguration configuration) 
         {
             services.AddSingleton(typeof(ILogSerilog<>), typeof(LogSerilog<>));
             services.AddScoped<ICurrentUser, CurrentUser>();
-
-            var msConfig = configuration.GetSection("MSSQL").Get<MSSQLConfiguration>();
-            services.AddDbContext<TContext>(optionsAction =>
-            {
-                optionsAction.UseSqlServer(
-                    msConfig!.ConnectionString
-                );
-            });
 
             services.AddStackExchangeRedisCache(options =>
             {
@@ -34,6 +25,7 @@ namespace TalkingAppMvp.App.Shared.Infrastructure
 
             return services;
         }
+
         public static IHostBuilder UseSharedInfrastructure(this IHostBuilder builder, IConfiguration configuration)
         {
             var configLog = configuration.GetSection("LOG").Get<LogConfiguration>();

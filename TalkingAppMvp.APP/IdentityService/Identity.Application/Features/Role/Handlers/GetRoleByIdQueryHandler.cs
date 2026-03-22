@@ -11,7 +11,7 @@ public class GetRoleByIdQueryHandler : BaseHandler<GetRoleByIdQuery, GetRoleResp
     private readonly IRoleService _roleService;
 
     public GetRoleByIdQueryHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IRoleService roleService)
         : base(context)
     {

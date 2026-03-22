@@ -2,13 +2,13 @@ using Microsoft.EntityFrameworkCore;
 using TalkingAppMvp.App.Shared.Infrastructure.Repositories;
 using TalkingAppMvp.APP.Subscriber.Application.Interfaces;
 using TalkingAppMvp.APP.Subscriber.Domain.Entities;
-using TalkingAppMvp.APP.Subscriber.Infrastructure.Persistence;
+using TalkingAppMvp.APP.ContextService.Persistence;
 
 namespace TalkingAppMvp.APP.Subscriber.Infrastructure.Repositories;
 
-public class SubscriptionRepository : GenericRepository<Subscription, SubscriberDbContext>, ISubscriptionRepository
+public class SubscriptionRepository : GenericRepository<Subscription, BaseDatabaseContext>, ISubscriptionRepository
 {
-    public SubscriptionRepository(SubscriberDbContext context) : base(context)
+    public SubscriptionRepository(BaseDatabaseContext context) : base(context)
     {
     }
 
@@ -77,7 +77,7 @@ public class SubscriptionRepository : GenericRepository<Subscription, Subscriber
         return await query.FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<Subscription> AddAsync(Subscription subscription, CancellationToken cancellationToken)
+    public new async Task<Subscription> AddAsync(Subscription subscription, CancellationToken cancellationToken)
     {
         var plan = await Database.Set<Plan>()
             .Include(p => p.Subscriptions)
@@ -92,7 +92,7 @@ public class SubscriptionRepository : GenericRepository<Subscription, Subscriber
         return subscription;
     }
 
-    public async Task<Subscription> UpdateAsync(Subscription subscription, CancellationToken cancellationToken)
+    public new async Task<Subscription> UpdateAsync(Subscription subscription, CancellationToken cancellationToken)
     {
         var plan = await Database.Set<Plan>()
             .Include(p => p.Subscriptions)
@@ -104,5 +104,16 @@ public class SubscriptionRepository : GenericRepository<Subscription, Subscriber
         await Database.SaveChangesAsync(cancellationToken);
 
         return subscription;
+    }
+
+    public async Task<List<Subscription>> GetAllActiveSubscriptionsAsync(CancellationToken cancellationToken, bool tracking = true)
+    {
+        var query = Database.Set<Subscription>()
+            .Where(s => s.IsActive && !s.IsDeleted);
+
+        if (!tracking)
+            query = query.AsNoTracking();
+
+        return await query.ToListAsync(cancellationToken);
     }
 }

@@ -11,7 +11,7 @@ public class GetUserByIdQueryHandler : BaseHandler<GetUserByIdQuery, GetUserResp
     private readonly IUserService _userService;
 
     public GetUserByIdQueryHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IUserService userService)
         : base(context)
     {

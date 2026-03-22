@@ -2,7 +2,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using TalkingAppMvp.App.Shared.Application.Interfaces;
 using TalkingAppMvp.App.Shared.Domain;
+using TalkingAppMvp.App.Shared.Domain.Exceptions;
 using TalkingAppMvp.APP.Message.Application.Interfaces;
+using TalkingAppMvp.APP.Subscriber.Domain.Exceptions;
+using TalkingAppMvp.APP.Message.Domain.Enums;
+using TalkingAppMvp.APP.Message.Domain.Exceptions;
 
 namespace TalkingAppMvp.APP.TalkingApp.API.Hubs;
 
@@ -29,6 +33,16 @@ public class MessageHub : Hub
         _logger = logger;
     }
 
+    private Task SendErrorAsync(string code, string message, object? details = null)
+    {
+        return Clients.Caller.SendAsync("Error", new
+        {
+            Code = code,
+            Message = message,
+            Details = details
+        });
+    }
+
     public override async Task OnConnectedAsync()
     {
         var logSource = new LogSource(nameof(MessageHub), nameof(OnConnectedAsync));
@@ -36,9 +50,24 @@ public class MessageHub : Hub
 
         if (userId == Guid.Empty)
         {
-            _logger.Warning("User connected without valid UserId", logSource);
+            _logger.Warning("User connected without valid UserId - ConnectionId: {ConnectionId}", 
+                logSource, Context.ConnectionId);
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
             Context.Abort();
             return;
+        }
+
+        try
+        {
+            var userRooms = await _roomMemberService.GetUserRoomsAsync(userId);
+            foreach (var room in userRooms)
+            {
+                await Groups.AddToGroupAsync(Context.ConnectionId, room.Id.ToString());
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Failed to auto-join user rooms during connection", ex, logSource);
         }
 
         await base.OnConnectedAsync();
@@ -63,36 +92,66 @@ public class MessageHub : Hub
 
         if (userId == Guid.Empty)
         {
-            _logger.Warning("SendMessage called without valid UserId", logSource);
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            await SendErrorAsync("MESSAGE_EMPTY", "Message cannot be empty");
+            return;
+        }
+
+        if (!Guid.TryParse(roomId, out var roomGuid))
+        {
+            await SendErrorAsync("INVALID_ROOM_ID", "Invalid room ID", new { RoomId = roomId });
             return;
         }
 
         try
         {
-            var chatMessage = await _chatMessageService.SendMessageAsync(Guid.Parse(roomId), userId, message, null);
+            var isMember = await _roomMemberService.IsMemberOfRoomAsync(roomGuid, userId);
+            if (!isMember)
+            {
+                await SendErrorAsync("ROOM_ACCESS_DENIED", "You are not a member of this room");
+                return;
+            }
 
-            await Clients.Group(roomId).SendAsync("ReceiveMessage",
-                chatMessage.Id,
-                Guid.Parse(roomId),
-                userId,
-                "User",
-                message,
-                chatMessage.SentAt
-            );
+            var chatMessage = await _chatMessageService.SendMessageDirectAsync(roomGuid, userId, message, null);
+
+            await Clients.Group(roomId).SendAsync("ReceiveMessage", new
+            {
+                Id = chatMessage.Id,
+                RoomId = roomGuid,
+                UserId = userId,
+                Username = _currentUser.Username,
+                Content = message,
+                SentAt = chatMessage.SentAt,
+                SequenceNumber = chatMessage.SequenceNumber
+            });
         }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("limit"))
+        catch (UsageLimitExceededException ex)
         {
             _logger.Warning("Message limit exceeded for user {UserId}: {ErrorMessage}", logSource, userId, ex.Message);
             await Clients.Caller.SendAsync("QuotaExceeded", new
             {
+                Success = false,
                 Type = "MessageLimit",
-                Message = ex.Message
+                ErrorMessage = ex.Message,
+                RemainingLimit = 0,
+                UpgradeMessage = "Upgrade your plan to send more messages"
             });
+        }
+        catch (MessageSequenceException ex)
+        {
+            _logger.Error("Message sequence error for user {UserId} in room {RoomId}: {ErrorMessage}", 
+                ex, logSource, userId, roomId, ex.Message);
+            await SendErrorAsync("MESSAGE_SEQUENCE_ERROR", "Message sequencing error. Please try again.");
         }
         catch (Exception ex)
         {
             _logger.Error("Failed to send message to room {RoomId}", ex, logSource, roomId);
-            await Clients.Caller.SendAsync("Error", "Failed to send message");
+            await SendErrorAsync("MESSAGE_SEND_FAILED", "Failed to send message");
         }
     }
 
@@ -103,28 +162,57 @@ public class MessageHub : Hub
 
         if (userId == Guid.Empty)
         {
-            _logger.Warning("JoinRoom called without valid UserId", logSource);
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
+            return;
+        }
+
+        if (!Guid.TryParse(roomId, out var roomGuid))
+        {
+            await SendErrorAsync("INVALID_ROOM_ID", "Invalid room ID", new { RoomId = roomId });
             return;
         }
 
         try
         {
-            var isMember = await _roomMemberService.IsMemberOfRoomAsync(Guid.Parse(roomId), userId);
+            var isMember = await _roomMemberService.IsMemberOfRoomAsync(roomGuid, userId);
 
             if (!isMember)
             {
-                _logger.Warning("User {UserId} is not a member of room {RoomId}", logSource, userId, roomId);
-                await Clients.Caller.SendAsync("Error", "You are not a member of this room");
+                await SendErrorAsync("ROOM_ACCESS_DENIED", "You are not a member of this room");
                 return;
             }
 
             await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
-            await Clients.Group(roomId).SendAsync("UserJoinedRoom", Guid.Parse(roomId), userId, "User");
+            
+            await Clients.GroupExcept(roomId, Context.ConnectionId).SendAsync("UserJoinedRoom", new
+            {
+                RoomId = roomGuid,
+                UserId = userId,
+                Username = _currentUser.Username
+            });
+
+            await Clients.Caller.SendAsync("RoomJoined", new
+            {
+                RoomId = roomGuid,
+                Success = true
+            });
+        }
+        catch (UsageLimitExceededException ex)
+        {
+            _logger.Warning("Room join limit exceeded for user {UserId}: {ErrorMessage}", logSource, userId, ex.Message);
+            await Clients.Caller.SendAsync("QuotaExceeded", new
+            {
+                Success = false,
+                Type = "RoomJoinLimit",
+                ErrorMessage = ex.Message,
+                RemainingLimit = 0,
+                UpgradeMessage = "Upgrade your plan to join more rooms"
+            });
         }
         catch (Exception ex)
         {
             _logger.Error("Failed to join room {RoomId}", ex, logSource, roomId);
-            await Clients.Caller.SendAsync("Error", "Failed to join room");
+            await SendErrorAsync("ROOM_JOIN_FAILED", "Failed to join room");
         }
     }
 
@@ -135,19 +223,37 @@ public class MessageHub : Hub
 
         if (userId == Guid.Empty)
         {
-            _logger.Warning("LeaveRoom called without valid UserId", logSource);
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
+            return;
+        }
+
+        if (!Guid.TryParse(roomId, out var roomGuid))
+        {
+            await SendErrorAsync("INVALID_ROOM_ID", "Invalid room ID", new { RoomId = roomId });
             return;
         }
 
         try
         {
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, roomId);
-            await Clients.Group(roomId).SendAsync("UserLeftRoom", Guid.Parse(roomId), userId, "User");
+            
+            await Clients.Group(roomId).SendAsync("UserLeftRoom", new
+            {
+                RoomId = roomGuid,
+                UserId = userId,
+                Username = _currentUser.Username
+            });
+
+            await Clients.Caller.SendAsync("RoomLeft", new
+            {
+                RoomId = roomGuid,
+                Success = true
+            });
         }
         catch (Exception ex)
         {
             _logger.Error("Failed to leave room {RoomId}", ex, logSource, roomId);
-            await Clients.Caller.SendAsync("Error", "Failed to leave room");
+            await SendErrorAsync("ROOM_LEAVE_FAILED", "Failed to leave room");
         }
     }
 
@@ -158,14 +264,27 @@ public class MessageHub : Hub
 
         if (userId == Guid.Empty)
         {
-            _logger.Warning("SendTypingIndicator called without valid UserId", logSource);
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
             return;
         }
 
         try
         {
+            if (!Guid.TryParse(roomId, out var roomGuid))
+            {
+                await SendErrorAsync("INVALID_ROOM_ID", "Invalid room ID", new { RoomId = roomId });
+                return;
+            }
+
+            var isMember = await _roomMemberService.IsMemberOfRoomAsync(roomGuid, userId);
+            if (!isMember)
+            {
+                await SendErrorAsync("ROOM_ACCESS_DENIED", "You are not a member of this room");
+                return;
+            }
+
             await Clients.GroupExcept(roomId, Context.ConnectionId).SendAsync("TypingIndicator",
-                Guid.Parse(roomId),
+                roomGuid,
                 userId,
                 "User",
                 isTyping
@@ -177,34 +296,208 @@ public class MessageHub : Hub
         }
     }
 
-    public async Task GetRoomMessages(string roomId, int page = 1, int pageSize = 50)
+    public async Task GetRoomMessages(string roomId, int? fromSequenceNumber = null, int pageSize = 50)
     {
         var logSource = new LogSource(nameof(MessageHub), nameof(GetRoomMessages));
         var userId = _currentUser.Id;
 
         if (userId == Guid.Empty)
         {
-            _logger.Warning("GetRoomMessages called without valid UserId", logSource);
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
+            return;
+        }
+
+        if (!Guid.TryParse(roomId, out var roomGuid))
+        {
+            await SendErrorAsync("INVALID_ROOM_ID", "Invalid room ID", new { RoomId = roomId });
             return;
         }
 
         try
         {
-            var skip = (page - 1) * pageSize;
-            var messages = await _chatMessageService.GetRoomMessagesAsync(Guid.Parse(roomId), skip, pageSize);
+            var isMember = await _roomMemberService.IsMemberOfRoomAsync(roomGuid, userId);
+            if (!isMember)
+            {
+                await SendErrorAsync("ROOM_ACCESS_DENIED", "You are not a member of this room");
+                return;
+            }
+
+            var messages = await _chatMessageService.GetRoomMessagesBySequenceAsync(
+                roomGuid, fromSequenceNumber, pageSize);
 
             await Clients.Caller.SendAsync("RoomMessages", new
             {
                 RoomId = roomId,
-                Messages = messages,
-                Page = page,
-                PageSize = pageSize
+                Messages = messages.Select(m => new
+                {
+                    Id = m.Id,
+                    SenderId = m.SenderId,
+                    Content = m.Content,
+                    SentAt = m.SentAt,
+                    SequenceNumber = m.SequenceNumber,
+                    Status = m.Status.ToString()
+                }),
+                FromSequenceNumber = fromSequenceNumber,
+                PageSize = pageSize,
+                HasMore = messages.Count() == pageSize
             });
+        }
+        catch (InvalidMessageRangeException ex)
+        {
+            _logger.Warning("Invalid message range for room {RoomId}: {ErrorMessage}", logSource, roomId, ex.Message);
+            await SendErrorAsync("INVALID_MESSAGE_RANGE", "Invalid message range", new { ex.Message, PageSize = pageSize });
         }
         catch (Exception ex)
         {
             _logger.Error("Failed to get room messages for room {RoomId}", ex, logSource, roomId);
-            await Clients.Caller.SendAsync("Error", "Failed to get room messages");
+            await SendErrorAsync("ROOM_MESSAGES_FAILED", "Failed to get room messages");
+        }
+    }
+
+    public async Task MarkMessagesAsRead(string roomId, int lastReadSequenceNumber)
+    {
+        var logSource = new LogSource(nameof(MessageHub), nameof(MarkMessagesAsRead));
+        var userId = _currentUser.Id;
+
+        if (userId == Guid.Empty)
+        {
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
+            return;
+        }
+
+        if (!Guid.TryParse(roomId, out var roomGuid))
+        {
+            await SendErrorAsync("INVALID_ROOM_ID", "Invalid room ID", new { RoomId = roomId });
+            return;
+        }
+
+        try
+        {
+            var isMember = await _roomMemberService.IsMemberOfRoomAsync(roomGuid, userId);
+            if (!isMember)
+            {
+                await SendErrorAsync("ROOM_ACCESS_DENIED", "You are not a member of this room");
+                return;
+            }
+
+            await _roomMemberService.UpdateLastReadSequenceAsync(roomGuid, userId, lastReadSequenceNumber);
+
+            await Clients.Caller.SendAsync("MessagesMarkedAsRead", new
+            {
+                RoomId = roomGuid,
+                LastReadSequenceNumber = lastReadSequenceNumber,
+                Success = true
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Failed to mark messages as read for room {RoomId}", ex, logSource, roomId);
+            await SendErrorAsync("ROOM_MARK_READ_FAILED", "Failed to mark messages as read");
+        }
+    }
+
+    public async Task CreateRoom(string name, string roomType, string? avatar = null)
+    {
+        var logSource = new LogSource(nameof(MessageHub), nameof(CreateRoom));
+        var userId = _currentUser.Id;
+
+        if (userId == Guid.Empty)
+        {
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            await SendErrorAsync("ROOM_NAME_REQUIRED", "Room name cannot be empty");
+            return;
+        }
+
+        try
+        {
+            if (!Enum.TryParse<RoomType>(roomType, true, out var type))
+            {
+                await SendErrorAsync("INVALID_ROOM_TYPE", "Invalid room type", new { RoomType = roomType });
+                return;
+            }
+
+            var room = await _roomService.CreateRoomDirectAsync(name, type, userId, avatar);
+
+            await Clients.Caller.SendAsync("RoomCreated", new
+            {
+                RoomId = room.Id,
+                Name = room.Name,
+                Type = room.Type.ToString(),
+                CreatedAt = room.CreatedAt,
+                Success = true
+            });
+        }
+        catch (UsageLimitExceededException ex)
+        {
+            _logger.Warning("Room creation limit exceeded for user {UserId}: {ErrorMessage}", logSource, userId, ex.Message);
+            await Clients.Caller.SendAsync("QuotaExceeded", new
+            {
+                Success = false,
+                Type = "RoomCreationLimit",
+                ErrorMessage = ex.Message,
+                RemainingLimit = 0,
+                UpgradeMessage = "Upgrade your plan to create more rooms"
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Failed to create room via SignalR", ex, logSource);
+            await SendErrorAsync("ROOM_CREATE_FAILED", "Failed to create room");
+        }
+    }
+
+    public async Task SendAIMessage(string message, string? context = null)
+    {
+        var logSource = new LogSource(nameof(MessageHub), nameof(SendAIMessage));
+        var userId = _currentUser.Id;
+
+        if (userId == Guid.Empty)
+        {
+            await SendErrorAsync("AUTH_REQUIRED", "Authentication required");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            await SendErrorAsync("MESSAGE_EMPTY", "AI message cannot be empty");
+            return;
+        }
+
+        try
+        {
+            var aiResponse = $"AI Response to: {message}";
+            var messageId = Guid.NewGuid().ToString();
+            var timestamp = DateTime.UtcNow;
+
+            await Clients.Caller.SendAsync("AIMessageResponse", new
+            {
+                Response = aiResponse,
+                MessageId = messageId,
+                Timestamp = timestamp,
+                Success = true
+            });
+        }
+        catch (UsageLimitExceededException ex)
+        {
+            _logger.Warning("AI message limit exceeded for user {UserId}: {ErrorMessage}", logSource, userId, ex.Message);
+            await Clients.Caller.SendAsync("QuotaExceeded", new
+            {
+                Success = false,
+                Type = "AIMessageLimit",
+                ErrorMessage = ex.Message,
+                RemainingLimit = 0,
+                UpgradeMessage = "Upgrade your plan to send more AI messages"
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("Failed to send AI message", ex, logSource);
+            await SendErrorAsync("AI_MESSAGE_FAILED", "Failed to send AI message");
         }
     }
 }

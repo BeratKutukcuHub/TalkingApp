@@ -6,9 +6,9 @@ namespace TalkingAppMvp.App.Shared.Application.Handlers;
 public abstract class BaseEventHandler<TRequest, TSource> : INotificationHandler<TRequest>
     where TRequest : INotification
 {
-    protected readonly IHandlerContext Context;
+    protected readonly IServiceContext Context;
 
-    protected BaseEventHandler(IHandlerContext context)
+    protected BaseEventHandler(IServiceContext context)
     {
         Context = context;
     }

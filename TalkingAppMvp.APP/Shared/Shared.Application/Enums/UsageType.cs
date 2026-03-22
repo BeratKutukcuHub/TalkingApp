@@ -4,5 +4,6 @@ public enum UsageType
 {
     MessageSent = 1,
     RoomCreated = 2,
-    RoomJoined = 3
+    RoomJoined = 3,
+    AiSuggestionUsed = 4
 }

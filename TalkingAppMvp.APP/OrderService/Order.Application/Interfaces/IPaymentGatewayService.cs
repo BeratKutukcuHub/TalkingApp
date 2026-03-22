@@ -10,7 +10,6 @@ public interface IPaymentGatewayService
         string buyerName,
         string buyerSurname,
         string buyerEmail,
-        string buyerPhone,
         string buyerAddress,
         string buyerCity,
         string buyerCountry,

@@ -12,7 +12,7 @@ public class CreateOrderCommandHandler : BaseHandler<CreateOrderCommand, CreateO
 
     public CreateOrderCommandHandler(
         IOrderService orderService,
-        IHandlerContext context)
+        IServiceContext context)
         : base(context)
     {
         _orderService = orderService;

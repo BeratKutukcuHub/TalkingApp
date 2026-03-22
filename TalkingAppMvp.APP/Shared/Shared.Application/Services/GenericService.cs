@@ -23,13 +23,11 @@ public class GenericService<T> : IGenericService<T> where T : AggregateRoot
 
     public virtual async Task<T?> GetByIdAsync(Guid id, CancellationToken cancellationToken, bool tracking = false)
     {
-        Logger.Information("Getting {EntityName} by id: {Id}", new LogSource(nameof(GenericService<T>), nameof(GetByIdAsync)), typeof(T).Name, id);
         return await Repository.GetByIdAsync(id, cancellationToken, tracking);
     }
 
     public virtual async Task<List<T>> GetAllAsync(CancellationToken cancellationToken, bool tracking = false)
     {
-        Logger.Information("Getting all {EntityName}", new LogSource(nameof(GenericService<T>), nameof(GetAllAsync)), typeof(T).Name);
         return await Repository.GetAllAsync(cancellationToken, tracking);
     }
 
@@ -91,7 +89,6 @@ public class GenericService<T> : IGenericService<T> where T : AggregateRoot
 
     public virtual async Task<PaginationResult<T>> PaginationToListAsync(Pagination pagination, CancellationToken cancellationToken, bool tracking = false)
     {
-        Logger.Information("Getting paginated {EntityName}", new LogSource(nameof(GenericService<T>), nameof(PaginationToListAsync)), typeof(T).Name);
         return await Repository.PaginationToListAsync(pagination, cancellationToken, tracking);
     }
 }

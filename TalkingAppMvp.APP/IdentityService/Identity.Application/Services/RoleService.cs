@@ -1,4 +1,3 @@
-using MassTransit;
 using TalkingAppMvp.App.Shared.Application.Events;
 using TalkingAppMvp.App.Shared.Application.Events.Message;
 using TalkingAppMvp.App.Shared.Application.Interfaces;
@@ -14,19 +13,16 @@ public class RoleService : GenericService<Domain.Entities.Role>, IRoleService
 {
     private readonly IRoleRepository _roleRepository;
     private readonly IUserService _userService;
-    private readonly IPublishEndpoint _publishEndpoint;
 
     public RoleService(
         IRoleRepository roleRepository,
         IServiceContext context,
         ILogSerilog<Domain.Entities.Role> logger,
-        IUserService userService,
-        IPublishEndpoint publishEndpoint) 
+        IUserService userService) 
         : base(roleRepository, context, logger)
     {
         _roleRepository = roleRepository;
         _userService = userService;
-        _publishEndpoint = publishEndpoint;
     }
 
     public async Task<List<Domain.Entities.Role>> GetActiveRolesAsync(CancellationToken cancellationToken)
@@ -45,192 +41,104 @@ public class RoleService : GenericService<Domain.Entities.Role>, IRoleService
                 nameof(CreateRoleAsync));
         }
 
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+        var role = new Domain.Entities.Role(name, description);
+        role.SetAuditInfo(Context.CurrentUser.Id);
 
-        try
-        {
-            var role = new Domain.Entities.Role(name, description);
-            role.SetAuditInfo(Context.CurrentUser.Id);
+        // Use EF implicit transaction for single entity creation
+        await AddAsync(role, cancellationToken);
 
-            await AddAsync(role, cancellationToken);
+        // Event publishing after successful creation
+        await PublishRoleCreatedEventAsync(role, cancellationToken);
 
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Identity",
-                EntityName: nameof(Domain.Entities.Role),
-                EntityId: role.Id.ToString(),
-                Action: "CREATE",
-                OldValues: null,
-                NewValues: $"Name: {role.Name}, Description: {role.Description}",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: Context.CurrentUser.IpAddress,
-                UserAgent: Context.CurrentUser.UserAgent
-            ), cancellationToken);
-
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
-
-            return role.Id;
-        }
-        catch
-        {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
-            throw;
-        }
+        return role.Id;
     }
 
     public async Task<Guid> UpdateRoleAsync(Guid roleId, string name, string description, CancellationToken cancellationToken)
     {
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+        var role = await GetByIdAsync(roleId, cancellationToken, tracking: true);
 
-        try
+        if (role == null)
         {
-            var role = await GetByIdAsync(roleId, cancellationToken, tracking: true);
-
-            if (role == null)
-            {
-                Logger.Warning("Role update failed: Role not found - {RoleId}", new LogSource(nameof(RoleService), nameof(UpdateRoleAsync)), roleId);
-                throw new RoleNotFoundException(
-                    $"Role with ID '{roleId}' not found",
-                    nameof(RoleService),
-                    nameof(UpdateRoleAsync));
-            }
-
-            var existingRole = await _roleRepository.GetByNameAsync(name, cancellationToken);
-            if (existingRole != null && existingRole.Id != roleId)
-            {
-                Logger.Warning("Role update failed: Role name already exists - {RoleName}", new LogSource(nameof(RoleService), nameof(UpdateRoleAsync)), name);
-                throw new DuplicateRoleException(
-                    $"Role with name '{name}' already exists",
-                    nameof(RoleService),
-                    nameof(UpdateRoleAsync));
-            }
-
-            var oldValues = $"Name: {role.Name}, Description: {role.Description}";
-
-            role.UpdateName(name);
-            role.UpdateDescription(description);
-            role.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
-
-            await UpdateAsync(role, cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Identity",
-                EntityName: nameof(Domain.Entities.Role),
-                EntityId: role.Id.ToString(),
-                Action: "UPDATE",
-                OldValues: oldValues,
-                NewValues: $"Name: {role.Name}, Description: {role.Description}",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: Context.CurrentUser.IpAddress,
-                UserAgent: Context.CurrentUser.UserAgent
-            ), cancellationToken);
-
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
-
-            return role.Id;
+            Logger.Warning("Role update failed: Role not found - {RoleId}", new LogSource(nameof(RoleService), nameof(UpdateRoleAsync)), roleId);
+            throw new RoleNotFoundException(
+                $"Role with ID '{roleId}' not found",
+                nameof(RoleService),
+                nameof(UpdateRoleAsync));
         }
-        catch
+
+        var existingRole = await _roleRepository.GetByNameAsync(name, cancellationToken);
+        if (existingRole != null && existingRole.Id != roleId)
         {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
-            throw;
+            Logger.Warning("Role update failed: Role name already exists - {RoleName}", new LogSource(nameof(RoleService), nameof(UpdateRoleAsync)), name);
+            throw new DuplicateRoleException(
+                $"Role with name '{name}' already exists",
+                nameof(RoleService),
+                nameof(UpdateRoleAsync));
         }
+
+        var oldValues = $"Name: {role.Name}, Description: {role.Description}";
+
+        role.UpdateName(name);
+        role.UpdateDescription(description);
+        role.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
+
+        // Use EF implicit transaction for single entity update
+        await UpdateAsync(role, cancellationToken);
+
+        // Event publishing after successful update
+        await PublishRoleUpdatedEventAsync(role, oldValues, cancellationToken);
+
+        return role.Id;
     }
 
     public async Task<bool> ActivateRoleAsync(Guid roleId, CancellationToken cancellationToken)
     {
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+        var role = await GetByIdAsync(roleId, cancellationToken, tracking: true);
 
-        try
+        if (role == null)
         {
-            var role = await GetByIdAsync(roleId, cancellationToken, tracking: true);
-
-            if (role == null)
-            {
-                Logger.Warning("Role activation failed: Role not found - {RoleId}", new LogSource(nameof(RoleService), nameof(ActivateRoleAsync)), roleId);
-                throw new RoleNotFoundException(
-                    $"Role with ID '{roleId}' not found",
-                    nameof(RoleService),
-                    nameof(ActivateRoleAsync));
-            }
-
-            role.Activate();
-            role.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
-
-            await UpdateAsync(role, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Identity",
-                EntityName: nameof(Domain.Entities.Role),
-                EntityId: role.Id.ToString(),
-                Action: "ACTIVATE",
-                OldValues: "IsActive: false",
-                NewValues: "IsActive: true",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: Context.CurrentUser.IpAddress,
-                UserAgent: Context.CurrentUser.UserAgent
-            ), cancellationToken);
-
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
-
-            return true;
+            Logger.Warning("Role activation failed: Role not found - {RoleId}", new LogSource(nameof(RoleService), nameof(ActivateRoleAsync)), roleId);
+            throw new RoleNotFoundException(
+                $"Role with ID '{roleId}' not found",
+                nameof(RoleService),
+                nameof(ActivateRoleAsync));
         }
-        catch
-        {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
-            throw;
-        }
+
+        role.Activate();
+        role.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
+
+        // Use EF implicit transaction for single entity update
+        await UpdateAsync(role, cancellationToken);
+
+        // Event publishing after successful activation
+        await PublishRoleActivatedEventAsync(role, cancellationToken);
+
+        return true;
     }
 
     public async Task<bool> DeactivateRoleAsync(Guid roleId, CancellationToken cancellationToken)
     {
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+        var role = await GetByIdAsync(roleId, cancellationToken, tracking: true);
 
-        try
+        if (role == null)
         {
-            var role = await GetByIdAsync(roleId, cancellationToken, tracking: true);
-
-            if (role == null)
-            {
-                Logger.Warning("Role deactivation failed: Role not found - {RoleId}", new LogSource(nameof(RoleService), nameof(DeactivateRoleAsync)), roleId);
-                throw new RoleNotFoundException(
-                    $"Role with ID '{roleId}' not found",
-                    nameof(RoleService),
-                    nameof(DeactivateRoleAsync));
-            }
-
-            role.Deactivate();
-            role.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
-
-            await UpdateAsync(role, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Identity",
-                EntityName: nameof(Domain.Entities.Role),
-                EntityId: role.Id.ToString(),
-                Action: "DEACTIVATE",
-                OldValues: "IsActive: true",
-                NewValues: "IsActive: false",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: Context.CurrentUser.IpAddress,
-                UserAgent: Context.CurrentUser.UserAgent
-            ), cancellationToken);
-
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
-
-            return true;
+            Logger.Warning("Role deactivation failed: Role not found - {RoleId}", new LogSource(nameof(RoleService), nameof(DeactivateRoleAsync)), roleId);
+            throw new RoleNotFoundException(
+                $"Role with ID '{roleId}' not found",
+                nameof(RoleService),
+                nameof(DeactivateRoleAsync));
         }
-        catch
-        {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
-            throw;
-        }
+
+        role.Deactivate();
+        role.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
+
+        // Use EF implicit transaction for single entity update
+        await UpdateAsync(role, cancellationToken);
+
+        // Event publishing after successful deactivation
+        await PublishRoleDeactivatedEventAsync(role, cancellationToken);
+
+        return true;
     }
 
     public async Task<bool> AssignRoleToUserAsync(Guid userId, Guid roleId, CancellationToken cancellationToken)
@@ -284,9 +192,8 @@ public class RoleService : GenericService<Domain.Entities.Role>, IRoleService
             user.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
 
             await _userService.UpdateAsync(user, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
 
-            await _publishEndpoint.Publish(new AuditLogEvent(
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
                 ServiceType: "Identity",
                 EntityName: nameof(Domain.Entities.User),
                 EntityId: user.Id.ToString(),
@@ -297,8 +204,6 @@ public class RoleService : GenericService<Domain.Entities.Role>, IRoleService
                 IpAddress: Context.CurrentUser.IpAddress,
                 UserAgent: Context.CurrentUser.UserAgent
             ), cancellationToken);
-
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
 
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
@@ -361,7 +266,7 @@ public class RoleService : GenericService<Domain.Entities.Role>, IRoleService
 
             await _userService.UpdateAsync(user, cancellationToken);
 
-            await _publishEndpoint.Publish(new AuditLogEvent(
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
                 ServiceType: "Identity",
                 EntityName: nameof(Domain.Entities.User),
                 EntityId: user.Id.ToString(),
@@ -373,7 +278,6 @@ public class RoleService : GenericService<Domain.Entities.Role>, IRoleService
                 UserAgent: Context.CurrentUser.UserAgent
             ), cancellationToken);
 
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             return true;
@@ -382,6 +286,94 @@ public class RoleService : GenericService<Domain.Entities.Role>, IRoleService
         {
             await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
             throw;
+        }
+    }
+
+    private async Task PublishRoleCreatedEventAsync(Domain.Entities.Role role, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                ServiceType: "Identity",
+                EntityName: nameof(Domain.Entities.Role),
+                EntityId: role.Id.ToString(),
+                Action: "CREATE",
+                OldValues: null,
+                NewValues: $"Name: {role.Name}, Description: {role.Description}",
+                UserId: Context.CurrentUser.Id,
+                IpAddress: Context.CurrentUser.IpAddress,
+                UserAgent: Context.CurrentUser.UserAgent
+            ), cancellationToken);
+        }
+        catch (Exception eventEx)
+        {
+            Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(RoleService), nameof(PublishRoleCreatedEventAsync)));
+        }
+    }
+
+    private async Task PublishRoleUpdatedEventAsync(Domain.Entities.Role role, string oldValues, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                ServiceType: "Identity",
+                EntityName: nameof(Domain.Entities.Role),
+                EntityId: role.Id.ToString(),
+                Action: "UPDATE",
+                OldValues: oldValues,
+                NewValues: $"Name: {role.Name}, Description: {role.Description}",
+                UserId: Context.CurrentUser.Id,
+                IpAddress: Context.CurrentUser.IpAddress,
+                UserAgent: Context.CurrentUser.UserAgent
+            ), cancellationToken);
+        }
+        catch (Exception eventEx)
+        {
+            Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(RoleService), nameof(PublishRoleUpdatedEventAsync)));
+        }
+    }
+
+    private async Task PublishRoleActivatedEventAsync(Domain.Entities.Role role, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                ServiceType: "Identity",
+                EntityName: nameof(Domain.Entities.Role),
+                EntityId: role.Id.ToString(),
+                Action: "ACTIVATE",
+                OldValues: "IsActive: false",
+                NewValues: "IsActive: true",
+                UserId: Context.CurrentUser.Id,
+                IpAddress: Context.CurrentUser.IpAddress,
+                UserAgent: Context.CurrentUser.UserAgent
+            ), cancellationToken);
+        }
+        catch (Exception eventEx)
+        {
+            Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(RoleService), nameof(PublishRoleActivatedEventAsync)));
+        }
+    }
+
+    private async Task PublishRoleDeactivatedEventAsync(Domain.Entities.Role role, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                ServiceType: "Identity",
+                EntityName: nameof(Domain.Entities.Role),
+                EntityId: role.Id.ToString(),
+                Action: "DEACTIVATE",
+                OldValues: "IsActive: true",
+                NewValues: "IsActive: false",
+                UserId: Context.CurrentUser.Id,
+                IpAddress: Context.CurrentUser.IpAddress,
+                UserAgent: Context.CurrentUser.UserAgent
+            ), cancellationToken);
+        }
+        catch (Exception eventEx)
+        {
+            Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(RoleService), nameof(PublishRoleDeactivatedEventAsync)));
         }
     }
 }

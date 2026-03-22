@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Analytic.Application\Analytic.Application.csproj" />
     <ProjectReference Include="..\..\Shared\Shared.Infrastructure\Shared.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\ContextService\ContextService.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

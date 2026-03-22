@@ -11,7 +11,7 @@ public class RefreshTokenCommandHandler : BaseHandler<RefreshTokenCommand, Refre
     private readonly IUserService _userService;
 
     public RefreshTokenCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IUserService userService)
         : base(context)
     {
@@ -20,9 +20,9 @@ public class RefreshTokenCommandHandler : BaseHandler<RefreshTokenCommand, Refre
 
     public override async Task<RefreshTokenResponse> Handle(RefreshTokenCommand request, CancellationToken cancellationToken)
     {
-        var newRefreshToken = await _userService.RefreshTokenAsync(request.RefreshToken, cancellationToken);
+        var (accessToken, refreshToken) = await _userService.RefreshTokenAsync(request.RefreshToken, cancellationToken);
 
-        return new RefreshTokenResponse(newRefreshToken);
+        return new RefreshTokenResponse(accessToken, refreshToken);
     }
 }
 

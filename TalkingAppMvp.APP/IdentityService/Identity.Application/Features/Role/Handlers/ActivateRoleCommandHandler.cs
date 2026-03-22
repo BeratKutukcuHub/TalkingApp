@@ -10,7 +10,7 @@ public class ActivateRoleCommandHandler : BaseHandler<ActivateRoleCommand, bool,
     private readonly IRoleService _roleService;
 
     public ActivateRoleCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IRoleService roleService)
         : base(context)
     {

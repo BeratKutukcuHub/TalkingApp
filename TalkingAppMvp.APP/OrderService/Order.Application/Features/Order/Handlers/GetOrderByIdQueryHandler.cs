@@ -17,7 +17,7 @@ public class GetOrderByIdQueryHandler : BaseHandler<GetOrderByIdQuery, GetOrderR
 
     public GetOrderByIdQueryHandler(
         IOrderService orderService,
-        IHandlerContext context)
+        IServiceContext context)
         : base(context)
     {
         _orderService = orderService;

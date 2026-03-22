@@ -17,7 +17,7 @@ public class UpdateOrderStatusCommandHandler : BaseHandler<UpdateOrderStatusComm
 
     public UpdateOrderStatusCommandHandler(
         IOrderService orderService,
-        IHandlerContext context)
+        IServiceContext context)
         : base(context)
     {
         _orderService = orderService;

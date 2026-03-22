@@ -1,0 +1,31 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="9.0.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IdentityService\Identity.Domain\Identity.Domain.csproj" />
+    <ProjectReference Include="..\MessageService\Message.Domain\Message.Domain.csproj" />
+    <ProjectReference Include="..\OrderService\Order.Domain\Order.Domain.csproj" />
+    <ProjectReference Include="..\PaymentService\Payment.Domain\Payment.Domain.csproj" />
+    <ProjectReference Include="..\SubscriberService\Subscriber.Domain\Subscriber.Domain.csproj" />
+    <ProjectReference Include="..\NotificationService\Notification.Domain\Notification.Domain.csproj" />
+    <ProjectReference Include="..\ReportService\Report.Domain\Report.Domain.csproj" />
+    <ProjectReference Include="..\Shared\Shared.Domain\Shared.Domain.csproj" />
+    <ProjectReference Include="..\Shared\Shared.Application\Shared.Application.csproj" />
+  </ItemGroup>
+
+</Project>

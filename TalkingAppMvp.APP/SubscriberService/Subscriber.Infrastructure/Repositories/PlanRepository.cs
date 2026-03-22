@@ -2,13 +2,13 @@ using Microsoft.EntityFrameworkCore;
 using TalkingAppMvp.App.Shared.Infrastructure.Repositories;
 using TalkingAppMvp.APP.Subscriber.Application.Interfaces;
 using TalkingAppMvp.APP.Subscriber.Domain.Entities;
-using TalkingAppMvp.APP.Subscriber.Infrastructure.Persistence;
+using TalkingAppMvp.APP.ContextService.Persistence;
 
 namespace TalkingAppMvp.APP.Subscriber.Infrastructure.Repositories;
 
-public class PlanRepository : GenericRepository<Plan, SubscriberDbContext>, IPlanRepository
+public class PlanRepository : GenericRepository<Plan, BaseDatabaseContext>, IPlanRepository
 {
-    public PlanRepository(SubscriberDbContext context) : base(context)
+    public PlanRepository(BaseDatabaseContext context) : base(context)
     {
     }
 

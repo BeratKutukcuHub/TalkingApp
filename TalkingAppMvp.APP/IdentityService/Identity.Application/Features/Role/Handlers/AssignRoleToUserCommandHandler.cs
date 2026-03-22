@@ -10,7 +10,7 @@ public class AssignRoleToUserCommandHandler : BaseHandler<AssignRoleToUserComman
     private readonly IRoleService _roleService;
 
     public AssignRoleToUserCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IRoleService roleService)
         : base(context)
     {

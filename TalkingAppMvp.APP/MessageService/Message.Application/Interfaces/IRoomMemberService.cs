@@ -11,5 +11,13 @@ public interface IRoomMemberService : IGenericService<RoomMember>
     Task UpdateMemberRoleAsync(Guid roomId, Guid userId, MemberRole newRole, CancellationToken cancellationToken = default);
     Task<List<RoomMember>> GetRoomMembersAsync(Guid roomId, CancellationToken cancellationToken = default);
     Task<bool> IsMemberOfRoomAsync(Guid roomId, Guid userId, CancellationToken cancellationToken = default);
+    Task<bool> IsUserMemberOfRoomAsync(Guid userId, Guid roomId, CancellationToken cancellationToken = default);
+    Task<List<object>> GetUserRoomsWithDetailsAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<List<object>> GetRoomUsersWithDetailsAsync(Guid roomId, CancellationToken cancellationToken = default);
     Task UpdateLastReadAsync(Guid roomId, Guid userId, CancellationToken cancellationToken = default);
+    Task UpdateLastReadSequenceAsync(Guid roomId, Guid userId, int lastReadSequenceNumber, CancellationToken cancellationToken = default);
+    Task<List<Room>> GetUserRoomsAsync(Guid userId, CancellationToken cancellationToken = default);
+    
+    // Admin methods
+    Task RemoveUserFromRoomAsync(Guid roomId, Guid userId, CancellationToken cancellationToken = default);
 }

@@ -29,8 +29,9 @@ public static class SharedApplicationDependencyInjection
             cfg.AddOpenBehavior(typeof(CachingBehavior<,>));
         });
 
+        services.AddAutoMapper(allAssemblies.ToArray());
+
         services.AddScoped<IServiceContext, ServiceContext>();
-        services.AddScoped<IHandlerContext, HandlerContext>();
 
         return services;
     }

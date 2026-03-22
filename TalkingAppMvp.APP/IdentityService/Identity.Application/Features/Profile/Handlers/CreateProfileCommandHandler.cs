@@ -11,7 +11,7 @@ public class CreateProfileCommandHandler : BaseHandler<CreateProfileCommand, Cre
     private readonly IProfileService _profileService;
 
     public CreateProfileCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IProfileService profileService)
         : base(context)
     {

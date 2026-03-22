@@ -13,7 +13,7 @@ public static class ResponseExtension
         {
             Code = responseType.Code,
             Errors = responseType.Errors,
-            Data = responseType.Datas,
+            Datas = responseType.Datas,
             ResponseTime = DateTime.UtcNow,
         }));
     }

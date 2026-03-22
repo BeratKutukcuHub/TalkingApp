@@ -11,7 +11,7 @@ public class UpdateProfileCommandHandler : BaseHandler<UpdateProfileCommand, Upd
     private readonly IProfileService _profileService;
 
     public UpdateProfileCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IProfileService profileService)
         : base(context)
     {

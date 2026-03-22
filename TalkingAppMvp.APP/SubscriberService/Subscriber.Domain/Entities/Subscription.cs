@@ -11,10 +11,11 @@ public class Subscription : AggregateRoot
     public DateTime? EndDate { get; private set; }
     public bool IsActive { get; private set; }
     public bool AutoRenew { get; private set; }
-    
     public int CurrentRoomCount { get; private set; }
-    public int DailyMessageCount { get; private set; }
-    public DateTime LastMessageResetDate { get; private set; }
+    public int CurrentMessageUsage { get; private set; }
+    public int CurrentRoomCreatedUsage { get; private set; }
+    public int CurrentJoinToRoomUsage { get; private set; }
+    public int CurrentAIUsage { get; private set; }
 
     private Subscription() { }
 
@@ -27,8 +28,10 @@ public class Subscription : AggregateRoot
         IsActive = true;
         AutoRenew = autoRenew;
         CurrentRoomCount = 0;
-        DailyMessageCount = 0;
-        LastMessageResetDate = DateTime.UtcNow.Date;
+        CurrentMessageUsage = 0;
+        CurrentRoomCreatedUsage = 0;
+        CurrentJoinToRoomUsage = 0;
+        CurrentAIUsage = 0;
     }
 
     public void Activate()
@@ -86,32 +89,55 @@ public class Subscription : AggregateRoot
             CurrentRoomCount--;
     }
 
-    public void IncrementMessageCount()
+    public void IncrementMessageUsage()
     {
-        ResetDailyMessageCountIfNeeded();
-        DailyMessageCount++;
+        CurrentMessageUsage++;
     }
 
-    public void ResetDailyMessageCountIfNeeded()
+    public void IncrementRoomCreatedUsage()
     {
-        var today = DateTime.UtcNow.Date;
-        if (LastMessageResetDate < today)
-        {
-            DailyMessageCount = 0;
-            LastMessageResetDate = today;
-        }
+        CurrentRoomCreatedUsage++;
+    }
+
+    public void IncrementJoinToRoomUsage()
+    {
+        CurrentJoinToRoomUsage++;
+    }
+
+    public void ResetAllUsage()
+    {
+        CurrentMessageUsage = 0;
+        CurrentRoomCreatedUsage = 0;
+        CurrentJoinToRoomUsage = 0;
+        CurrentAIUsage = 0;
     }
 
     public bool CanCreateRoom(int maxRooms)
     {
         if (maxRooms == -1) return true; // Unlimited
-        return CurrentRoomCount < maxRooms;
+        return CurrentRoomCreatedUsage < maxRooms;
     }
 
     public bool CanSendMessage(int maxDailyMessages)
     {
-        ResetDailyMessageCountIfNeeded();
         if (maxDailyMessages == -1) return true; // Unlimited
-        return DailyMessageCount < maxDailyMessages;
+        return CurrentMessageUsage < maxDailyMessages;
+    }
+
+    public bool CanJoinRoom(int maxRoomJoins)
+    {
+        if (maxRoomJoins == -1) return true; // Unlimited
+        return CurrentJoinToRoomUsage < maxRoomJoins;
+    }
+
+    public bool CanSendAIMessage(int maxAIMessages)
+    {
+        if (maxAIMessages == -1) return true; // Unlimited
+        if (CurrentAIUsage < maxAIMessages)
+        {
+            CurrentAIUsage++;
+            return true;
+        }
+        return false;
     }
 }

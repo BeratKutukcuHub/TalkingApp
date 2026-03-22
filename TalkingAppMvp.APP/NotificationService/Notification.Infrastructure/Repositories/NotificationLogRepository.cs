@@ -3,13 +3,13 @@ using TalkingAppMvp.App.Shared.Domain.Enums;
 using TalkingAppMvp.App.Shared.Infrastructure.Repositories;
 using TalkingAppMvp.APP.Notification.Application.Interfaces;
 using TalkingAppMvp.APP.Notification.Domain.Entities;
-using TalkingAppMvp.APP.Notification.Infrastructure.Persistence;
+using TalkingAppMvp.APP.ContextService.Persistence;
 
 namespace TalkingAppMvp.APP.Notification.Infrastructure.Repositories;
 
-public class NotificationLogRepository : GenericRepository<NotificationLog, NotificationDbContext>, INotificationLogRepository
+public class NotificationLogRepository : GenericRepository<NotificationLog, BaseDatabaseContext>, INotificationLogRepository
 {
-    public NotificationLogRepository(NotificationDbContext context) : base(context)
+    public NotificationLogRepository(BaseDatabaseContext context) : base(context)
     {
     }
 

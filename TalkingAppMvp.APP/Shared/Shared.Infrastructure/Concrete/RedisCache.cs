@@ -17,14 +17,22 @@ namespace TalkingAppMvp.App.Shared.Infrastructure.Concrete
 
         public async Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken)
         {
-            string? result = await _cache.GetStringAsync(key, cancellationToken);
-            if (result == null)
+            try
             {
-                _logger.Information("Cache is empty {CacheKey}", new LogSource(nameof(RedisCache), nameof(GetAsync)), key);
+                string? result = await _cache.GetStringAsync(key, cancellationToken);
+                if (result == null)
+                {
+                    _logger.Information("Cache is empty {CacheKey}", new LogSource(nameof(RedisCache), nameof(GetAsync)), key);
+                    return default;
+                }
+                _logger.Information("Caching retrieved successfully. {CacheKey}", new LogSource(nameof(RedisCache), nameof(GetAsync)), key);
+                return Serializer.Deserialize<T>(result);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error("Cache get failed. {CacheKey}", ex, new LogSource(nameof(RedisCache), nameof(GetAsync)), key);
                 return default;
             }
-            _logger.Information("Caching retrieved successfully. {CacheKey}", new LogSource(nameof(RedisCache), nameof(GetAsync)), key);
-            return Serializer.Deserialize<T>(result);
         }
 
         public async Task RemoveAsync(string key, CancellationToken cancellationToken)

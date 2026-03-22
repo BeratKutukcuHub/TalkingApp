@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using TalkingAppMvp.App.Shared.Application.Events.Envelope.Metadatas;
 using TalkingAppMvp.App.Shared.Domain;
 
@@ -5,15 +6,17 @@ namespace TalkingAppMvp.APP.Shared.Application.Events.Envelope;
 
 public sealed class EventEnvelope<TEvent> : AggregateRoot where TEvent : IEvent
 {
-    public string EventType { get; private set; }
-    public Guid? UserId { get; private set; }
-    public DateTime Timestamp { get; private set; }
-    public string CorrelationId { get; private set; } = string.Empty;
-    public decimal? Amount { get; private set; }
-    public string? Currency { get; private set; }
+    public string EventType { get; set; }
+    public Guid? UserId { get; set; }
+    public DateTime Timestamp { get; set; }
+    public string CorrelationId { get; set; } = string.Empty;
+    public decimal? Amount { get; set; }
+    public string? Currency { get; set; }
     public TEvent Event { get; set; }
-    protected EventEnvelope() { }
+    
+    public EventEnvelope() { }
 
+    [JsonConstructor]
     private EventEnvelope(
         string eventType,
         Guid? userId,

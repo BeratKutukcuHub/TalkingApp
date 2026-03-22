@@ -11,7 +11,7 @@ public class GetProfileByUserIdQueryHandler : BaseHandler<GetProfileByUserIdQuer
     private readonly IProfileService _profileService;
 
     public GetProfileByUserIdQueryHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IProfileService profileService)
         : base(context)
     {

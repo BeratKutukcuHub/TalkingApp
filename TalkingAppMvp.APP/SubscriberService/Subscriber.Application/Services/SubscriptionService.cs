@@ -1,4 +1,4 @@
-using MassTransit;
+
 using TalkingAppMvp.APP.Subscriber.Application.Interfaces;
 using TalkingAppMvp.APP.Subscriber.Domain.Entities;
 using TalkingAppMvp.APP.Subscriber.Domain.Exceptions;
@@ -18,24 +18,22 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
 {
     private readonly ISubscriptionRepository _subscriptionRepository;
     private readonly IPlanRepository _planRepository;
-    private readonly IPublishEndpoint _publishEndpoint;
+    
 
     public SubscriptionService(
         ISubscriptionRepository repository,
         IServiceContext context,
         ILogSerilog<Subscription> logger,
-        IPlanRepository planRepository,
-        IPublishEndpoint publishEndpoint)
+        IPlanRepository planRepository)
         : base(repository, context, logger)
     {
         _subscriptionRepository = repository;
         _planRepository = planRepository;
-        _publishEndpoint = publishEndpoint;
+        
     }
 
     public async Task<Subscription?> GetUserSubscriptionAsync(Guid userId, CancellationToken cancellationToken)
     {
-        Logger.Information("Getting subscription for user: {UserId}", new LogSource(nameof(SubscriptionService), nameof(GetUserSubscriptionAsync)), userId);
         return await _subscriptionRepository.GetByUserIdAsync(userId, cancellationToken);
     }
 
@@ -85,23 +83,30 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
             subscription.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
 
             await _subscriptionRepository.UpdateAsync(subscription, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Subscriber",
-                EntityName: nameof(Subscription),
-                EntityId: subscription.Id.ToString(),
-                Action: "UPGRADE",
-                OldValues: $"PlanId: {oldPlanId}",
-                NewValues: $"PlanId: {newPlanId}",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: null,
-                UserAgent: null
-            ), cancellationToken);
 
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             Logger.Information("Subscription upgraded successfully - SubscriptionId: {SubscriptionId}", new LogSource(nameof(SubscriptionService), nameof(UpgradeSubscriptionAsync)), subscription.Id);
+
+            // Event publishing after transaction commit
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Subscriber",
+                    EntityName: nameof(Subscription),
+                    EntityId: subscription.Id.ToString(),
+                    Action: "UPGRADE",
+                    OldValues: $"PlanId: {oldPlanId}",
+                    NewValues: $"PlanId: {newPlanId}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: null,
+                    UserAgent: null
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(SubscriptionService), nameof(UpgradeSubscriptionAsync)));
+            }
 
             return subscription;
         }
@@ -135,23 +140,30 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
             subscription.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
 
             await _subscriptionRepository.UpdateAsync(subscription, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Subscriber",
-                EntityName: nameof(Subscription),
-                EntityId: subscription.Id.ToString(),
-                Action: "CANCEL",
-                OldValues: $"IsActive: true",
-                NewValues: $"IsActive: false",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: null,
-                UserAgent: null
-            ), cancellationToken);
 
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             Logger.Information("Subscription canceled successfully - SubscriptionId: {SubscriptionId}", new LogSource(nameof(SubscriptionService), nameof(CancelSubscriptionAsync)), subscription.Id);
+
+            // Event publishing after transaction commit
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Subscriber",
+                    EntityName: nameof(Subscription),
+                    EntityId: subscription.Id.ToString(),
+                    Action: "CANCEL",
+                    OldValues: $"IsActive: true",
+                    NewValues: $"IsActive: false",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: null,
+                    UserAgent: null
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(SubscriptionService), nameof(CancelSubscriptionAsync)));
+            }
 
             return subscription;
         }
@@ -188,23 +200,30 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
             subscription.SetAuditInfo(Context.CurrentUser.Id);
 
             await _subscriptionRepository.AddAsync(subscription, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Subscriber",
-                EntityName: nameof(Subscription),
-                EntityId: subscription.Id.ToString(),
-                Action: "CREATE",
-                OldValues: null,
-                NewValues: $"UserId: {userId}, PlanId: {planId}",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: null,
-                UserAgent: null
-            ), cancellationToken);
 
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             Logger.Information("Plan attached successfully - SubscriptionId: {SubscriptionId}", new LogSource(nameof(SubscriptionService), nameof(AttachPlanToUserAsync)), subscription.Id);
+
+            // Event publishing after transaction commit
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Subscriber",
+                    EntityName: nameof(Subscription),
+                    EntityId: subscription.Id.ToString(),
+                    Action: "CREATE",
+                    OldValues: null,
+                    NewValues: $"UserId: {userId}, PlanId: {planId}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: null,
+                    UserAgent: null
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(SubscriptionService), nameof(AttachPlanToUserAsync)));
+            }
 
             return subscription;
         }
@@ -253,14 +272,17 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
             int? remainingLimit = null;
             string? errorMessage = null;
 
+            // determine join limit from plan (UI and query service currently use MaxRoomParticipants)
+            var joinLimit = limits?.MaxRoomParticipants ?? -1;
+
             switch (usageType)
             {
                 case UsageType.MessageSent:
                     canProceed = subscription.CanSendMessage(limits.MaxDailyMessages);
                     if (canProceed)
                     {
-                        subscription.IncrementMessageCount();
-                        remainingLimit = limits.MaxDailyMessages == -1 ? -1 : limits.MaxDailyMessages - subscription.DailyMessageCount;
+                        subscription.IncrementMessageUsage();
+                        remainingLimit = limits.MaxDailyMessages == -1 ? -1 : limits.MaxDailyMessages - subscription.CurrentMessageUsage;
                     }
                     else
                     {
@@ -272,8 +294,8 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
                     canProceed = subscription.CanCreateRoom(limits.MaxRooms);
                     if (canProceed)
                     {
-                        subscription.IncrementRoomCount();
-                        remainingLimit = limits.MaxRooms == -1 ? -1 : limits.MaxRooms - subscription.CurrentRoomCount;
+                        subscription.IncrementRoomCreatedUsage();
+                        remainingLimit = limits.MaxRooms == -1 ? -1 : limits.MaxRooms - subscription.CurrentRoomCreatedUsage;
                     }
                     else
                     {
@@ -282,7 +304,16 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
                     break;
 
                 case UsageType.RoomJoined:
-                    canProceed = true;
+                    canProceed = subscription.CanJoinRoom(joinLimit);
+                    if (canProceed)
+                    {
+                        subscription.IncrementJoinToRoomUsage();
+                        remainingLimit = joinLimit == -1 ? -1 : joinLimit - subscription.CurrentJoinToRoomUsage;
+                    }
+                    else
+                    {
+                        errorMessage = "Room join limit exceeded";
+                    }
                     break;
 
                 default:
@@ -298,7 +329,6 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
             }
 
             await _subscriptionRepository.UpdateAsync(subscription, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
             Logger.Information($"Successfully updated usage for user: {userId}", logSource);
@@ -311,7 +341,28 @@ public class SubscriptionService : GenericService<Subscription>, ISubscriptionSe
             throw;
         }
     }
+
+    public async Task<int> ResetAllSubscriptionUsageAsync(CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(SubscriptionService), nameof(ResetAllSubscriptionUsageAsync));
+        Logger.Information("Starting reset of all subscription usage", logSource);
+
+        var activeSubscriptions = await _subscriptionRepository.GetAllActiveSubscriptionsAsync(cancellationToken);
+        var resetCount = 0;
+
+        foreach (var subscription in activeSubscriptions)
+        {
+            subscription.ResetAllUsage();
+            subscription.SetAuditInfo(Guid.Empty, isUpdate: true); // System user
+            await _subscriptionRepository.UpdateAsync(subscription, cancellationToken);
+            resetCount++;
+        }
+
+        Logger.Information("Reset usage for {ResetCount} subscriptions", logSource, resetCount);
+        return resetCount;
+    }
 }
+
 
 
 

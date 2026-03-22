@@ -1,5 +1,5 @@
 using System.Text.Json;
-using MassTransit;
+
 using TalkingAppMvp.APP.Report.Application.Interfaces;
 using TalkingAppMvp.APP.Report.Domain.Enums;
 using TalkingAppMvp.APP.Report.Domain.ValueObjects;
@@ -14,17 +14,16 @@ namespace TalkingAppMvp.APP.Report.Application.Services;
 public class ReportService : GenericService<Domain.Entities.Report>, IReportService
 {
     private readonly IReportRepository _reportRepository;
-    private readonly IPublishEndpoint _publishEndpoint;
+    
 
     public ReportService(
         IReportRepository repository,
         IServiceContext context,
-        ILogSerilog<Domain.Entities.Report> logger,
-        IPublishEndpoint publishEndpoint)
+        ILogSerilog<Domain.Entities.Report> logger)
         : base(repository, context, logger)
     {
         _reportRepository = repository;
-        _publishEndpoint = publishEndpoint;
+        
     }
 
     public async Task<Domain.Entities.Report> GenerateReportAsync(
@@ -48,21 +47,29 @@ public class ReportService : GenericService<Domain.Entities.Report>, IReportServ
             JsonSerializer.Serialize(filters));
 
         await _reportRepository.AddAsync(report, cancellationToken);
-        await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-        await _publishEndpoint.Publish(new AuditLogEvent(
-            ServiceType: "Report",
-            EntityName: nameof(Domain.Entities.Report),
-            EntityId: report.Id.ToString(),
-            Action: "Create",
-            OldValues: null,
-            NewValues: null,
-            UserId: Context.CurrentUser.Id,
-            IpAddress: null,
-            UserAgent: null
-        ), cancellationToken);
 
         Logger.Information("Report {ReportId} generated successfully", new LogSource(nameof(ReportService), nameof(GenerateReportAsync)), report.Id);
+
+        // Event publishing after successful creation
+        try
+        {
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                ServiceType: "Report",
+                EntityName: nameof(Domain.Entities.Report),
+                EntityId: report.Id.ToString(),
+                Action: "Create",
+                OldValues: null,
+                NewValues: null,
+                UserId: Context.CurrentUser.Id,
+                IpAddress: null,
+                UserAgent: null
+            ), cancellationToken);
+        }
+        catch (Exception eventEx)
+        {
+            Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(ReportService), nameof(GenerateReportAsync)));
+        }
+
         return report;
     }
 }

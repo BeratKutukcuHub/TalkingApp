@@ -56,7 +56,6 @@ public class OrderController : ControllerBase
         };
         return await this.ToDynamicResponse(response);
     }
-
     [HttpGet("user")]
     public async Task<IActionResult> GetUserOrders(CancellationToken cancellationToken)
     {
@@ -67,6 +66,19 @@ public class OrderController : ControllerBase
         {
             StatusCode = 200,
             Code = "USER_ORDERS_RETRIEVED",
+            Datas = result
+        };
+        return await this.ToDynamicResponse(response);
+    }
+
+    [HttpPut("status")]
+    public async Task<IActionResult> UpdateOrderStatus([FromBody] UpdateOrderStatusCommand command, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(command, cancellationToken);
+        var response = new ResponseType<object>
+        {
+            StatusCode = 200,
+            Code = "ORDER_STATUS_UPDATED",
             Datas = result
         };
         return await this.ToDynamicResponse(response);

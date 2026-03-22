@@ -12,7 +12,7 @@ public class UpdateSubscriberUsageCommandHandler : BaseHandler<UpdateSubscriberU
 
     public UpdateSubscriberUsageCommandHandler(
         ISubscriptionService subscriptionService,
-        IHandlerContext context)
+        IServiceContext context)
         : base(context)
     {
         _subscriptionService = subscriptionService;

@@ -1,13 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using TalkingAppMvp.App.Shared.Infrastructure.Repositories;
 using TalkingAppMvp.APP.Order.Application.Interfaces;
-using TalkingAppMvp.APP.Order.Infrastructure.Persistence;
+using TalkingAppMvp.APP.ContextService.Persistence;
+using TalkingAppMvp.APP.Order.Domain.Enums;
 
 namespace TalkingAppMvp.APP.Order.Infrastructure.Repositories;
 
-public class OrderRepository : GenericRepository<Domain.Entities.Order, OrderDbContext>, IOrderRepository
+public class OrderRepository : GenericRepository<Domain.Entities.Order, BaseDatabaseContext>, IOrderRepository
 {
-    public OrderRepository(OrderDbContext context) : base(context)
+    public OrderRepository(BaseDatabaseContext context) : base(context)
     {
     }
 
@@ -22,6 +23,13 @@ public class OrderRepository : GenericRepository<Domain.Entities.Order, OrderDbC
         return await Database.Orders
             .Where(o => o.UserId == userId)
             .OrderByDescending(o => o.CreatedOrderAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<List<Domain.Entities.Order>> GetExpiredPendingOrdersAsync(DateTime timeoutThreshold, CancellationToken cancellationToken)
+    {
+        return await Database.Orders
+            .Where(o => o.Status == OrderStatus.Pending && o.CreatedOrderAt < timeoutThreshold)
             .ToListAsync(cancellationToken);
     }
 }

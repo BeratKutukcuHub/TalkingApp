@@ -13,10 +13,8 @@ public static class AnalyticsApplicationDependencyInjection
         var assembly = Assembly.GetExecutingAssembly();
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(assembly));
-
         services.AddValidatorsFromAssembly(assembly);
-
-        services.AddScoped<IAnalyticsEventService, AnalyticsEventService>();
+        services.AddScoped<IAuditLogService, AuditLogService>();
 
         return services;
     }

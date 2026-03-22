@@ -21,11 +21,17 @@ namespace TalkingAppMvp.App.Shared.Infrastructure.Concrete
         
         public string Email => User?.FindFirst(x => x.Type == ClaimTypes.Email)?.Value ?? string.Empty;
         
-        public string Role => User?.FindFirst(x => x.Type == ClaimTypes.Role)?.Value ?? string.Empty;
+        public string Username => User?.FindFirst(x => x.Type == ClaimTypes.Name)?.Value ?? string.Empty;
+        
+        public string PhoneNumber => User?.FindFirst(x => x.Type == ClaimTypes.MobilePhone)?.Value ?? string.Empty;
         
         public Guid PlanId => IsAuthenticated 
             ? GetGuid(User?.FindFirst(x => x.Type == "PlanId")?.Value)
             : Guid.Empty;
+        
+        public List<string> Roles => User?.FindAll(x => x.Type == ClaimTypes.Role)
+            .Select(c => c.Value)
+            .ToList() ?? new List<string>();
         
         public Guid CorrelationId => Guid.TryParse(HeaderItem?["CorrelationId"]?.ToString(), out var id)
             ? id

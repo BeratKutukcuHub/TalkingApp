@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Shared\Shared.Infrastructure\Shared.Infrastructure.csproj" />
     <ProjectReference Include="..\Subscriber.Application\Subscriber.Application.csproj" />
+    <ProjectReference Include="..\..\ContextService\ContextService.csproj" />
   </ItemGroup>
 
 </Project>

@@ -10,7 +10,7 @@ public class RemoveRoleFromUserCommandHandler : BaseHandler<RemoveRoleFromUserCo
     private readonly IRoleService _roleService;
 
     public RemoveRoleFromUserCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IRoleService roleService)
         : base(context)
     {

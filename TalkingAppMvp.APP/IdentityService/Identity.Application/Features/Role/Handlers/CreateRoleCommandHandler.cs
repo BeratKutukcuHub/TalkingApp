@@ -11,7 +11,7 @@ public class CreateRoleCommandHandler : BaseHandler<CreateRoleCommand, CreateRol
     private readonly IRoleService _roleService;
 
     public CreateRoleCommandHandler(
-        IHandlerContext context,
+        IServiceContext context,
         IRoleService roleService)
         : base(context)
     {

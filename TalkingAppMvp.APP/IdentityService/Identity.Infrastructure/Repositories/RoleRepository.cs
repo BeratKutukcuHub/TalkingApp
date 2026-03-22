@@ -1,13 +1,13 @@
 using TalkingAppMvp.App.Shared.Infrastructure.Repositories;
 using TalkingAppMvp.APP.Identity.Application.Interfaces;
 using TalkingAppMvp.APP.Identity.Domain.Entities;
-using TalkingAppMvp.APP.Identity.Infrastructure.Persistence;
+using TalkingAppMvp.APP.ContextService.Persistence;
 
 namespace TalkingAppMvp.APP.Identity.Infrastructure.Repositories;
 
-public class RoleRepository : GenericRepository<Role, IdentityDbContext>, IRoleRepository
+public class RoleRepository : GenericRepository<Role, BaseDatabaseContext>, IRoleRepository
 {
-    public RoleRepository(IdentityDbContext context) : base(context) { }
+    public RoleRepository(BaseDatabaseContext context) : base(context) { }
 
     public async Task<Role?> GetByNameAsync(string name, CancellationToken cancellationToken, bool tracking = false)
     {

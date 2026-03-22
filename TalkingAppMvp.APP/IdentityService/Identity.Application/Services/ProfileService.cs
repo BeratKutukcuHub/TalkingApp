@@ -1,4 +1,3 @@
-using MassTransit;
 using TalkingAppMvp.App.Shared.Application.Events;
 using TalkingAppMvp.APP.Shared.Application.Events.Envelope;
 using TalkingAppMvp.App.Shared.Application.Events.Message;
@@ -16,19 +15,16 @@ public class ProfileService : GenericService<Domain.Entities.Profile>, IProfileS
 {
     private readonly IProfileRepository _profileRepository;
     private readonly IUserRepository _userRepository;
-    private readonly IPublishEndpoint _publishEndpoint;
 
     public ProfileService(
         IProfileRepository profileRepository,
         IServiceContext context,
         ILogSerilog<Domain.Entities.Profile> logger,
-        IUserRepository userRepository,
-        IPublishEndpoint publishEndpoint) 
+        IUserRepository userRepository) 
         : base(profileRepository, context, logger)
     {
         _profileRepository = profileRepository;
         _userRepository = userRepository;
-        _publishEndpoint = publishEndpoint;
     }
 
     public async Task<Domain.Entities.Profile?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken, bool tracking = false)
@@ -38,38 +34,75 @@ public class ProfileService : GenericService<Domain.Entities.Profile>, IProfileS
 
     public async Task<Guid> CreateProfileAsync(Guid userId, CancellationToken cancellationToken)
     {
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+        var user = await _userRepository.GetByIdAsync(userId, cancellationToken);
 
+        if (user == null)
+        {
+            Logger.Warning("Profile creation failed: User not found - {UserId}", new LogSource(nameof(ProfileService), nameof(CreateProfileAsync)), userId);
+            throw new UserNotFoundException(
+                $"User with ID '{userId}' not found",
+                nameof(ProfileService),
+                nameof(CreateProfileAsync));
+        }
+
+        var existingProfile = await _profileRepository.GetByUserIdAsync(userId, cancellationToken);
+        if (existingProfile != null)
+        {
+            Logger.Warning("Profile creation failed: Profile already exists - {UserId}", new LogSource(nameof(ProfileService), nameof(CreateProfileAsync)), userId);
+            throw new DuplicateProfileException(
+                $"Profile for user '{userId}' already exists",
+                nameof(ProfileService),
+                nameof(CreateProfileAsync));
+        }
+
+        var profile = new Domain.Entities.Profile(userId);
+        profile.SetAuditInfo(Context.CurrentUser.Id, isUpdate: false);
+
+        // Use EF implicit transaction for single entity creation
+        await AddAsync(profile, cancellationToken);
+
+        // Event publishing after successful creation
+        await PublishProfileCreatedEventAsync(profile, userId, cancellationToken);
+
+        return profile.Id;
+    }
+
+    public async Task<Guid> UpdateProfileAsync(Guid userId, string? bio, string? avatarUrl, string? phoneNumber, DateTime? dateOfBirth, Gender? gender, CancellationToken cancellationToken)
+    {
+        var profile = await _profileRepository.GetByUserIdAsync(userId, cancellationToken, tracking: true);
+
+        if (profile == null)
+        {
+            Logger.Warning("Profile update failed: Profile not found - {UserId}", new LogSource(nameof(ProfileService), nameof(UpdateProfileAsync)), userId);
+            throw new ProfileNotFoundException(
+                $"Profile for user '{userId}' not found",
+                nameof(ProfileService),
+                nameof(UpdateProfileAsync));
+        }
+
+        var oldValues = $"Bio: {profile.Bio}, AvatarUrl: {profile.AvatarUrl}, PhoneNumber: {profile.PhoneNumber}, DateOfBirth: {profile.DateOfBirth}, Gender: {profile.Gender}";
+
+        profile.UpdateBio(bio);
+        profile.UpdateAvatar(avatarUrl);
+        profile.UpdatePhoneNumber(phoneNumber);
+        profile.UpdateDateOfBirth(dateOfBirth);
+        profile.UpdateGender(gender);
+        profile.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
+
+        // Use EF implicit transaction for single entity update
+        await UpdateAsync(profile, cancellationToken);
+
+        // Event publishing after successful update
+        await PublishProfileUpdatedEventsAsync(profile, userId, oldValues, cancellationToken);
+
+        return profile.Id;
+    }
+
+    private async Task PublishProfileCreatedEventAsync(Domain.Entities.Profile profile, Guid userId, CancellationToken cancellationToken)
+    {
         try
         {
-            var user = await _userRepository.GetByIdAsync(userId, cancellationToken);
-
-            if (user == null)
-            {
-                Logger.Warning("Profile creation failed: User not found - {UserId}", new LogSource(nameof(ProfileService), nameof(CreateProfileAsync)), userId);
-                throw new UserNotFoundException(
-                    $"User with ID '{userId}' not found",
-                    nameof(ProfileService),
-                    nameof(CreateProfileAsync));
-            }
-
-            var existingProfile = await _profileRepository.GetByUserIdAsync(userId, cancellationToken);
-            if (existingProfile != null)
-            {
-                Logger.Warning("Profile creation failed: Profile already exists - {UserId}", new LogSource(nameof(ProfileService), nameof(CreateProfileAsync)), userId);
-                throw new DuplicateProfileException(
-                    $"Profile for user '{userId}' already exists",
-                    nameof(ProfileService),
-                    nameof(CreateProfileAsync));
-            }
-
-            var profile = new Domain.Entities.Profile(userId);
-            profile.SetAuditInfo(Context.CurrentUser.Id, isUpdate: false);
-
-            await AddAsync(profile, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await _publishEndpoint.Publish(new AuditLogEvent(
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
                 ServiceType: "Identity",
                 EntityName: nameof(Domain.Entities.Profile),
                 EntityId: profile.Id.ToString(),
@@ -80,56 +113,24 @@ public class ProfileService : GenericService<Domain.Entities.Profile>, IProfileS
                 IpAddress: Context.CurrentUser.IpAddress,
                 UserAgent: Context.CurrentUser.UserAgent
             ), cancellationToken);
-
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
-
-            return profile.Id;
         }
-        catch
+        catch (Exception eventEx)
         {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
-            throw;
+            Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(ProfileService), nameof(PublishProfileCreatedEventAsync)));
         }
     }
 
-    public async Task<Guid> UpdateProfileAsync(Guid userId, string? bio, string? avatarUrl, string? phoneNumber, DateTime? dateOfBirth, Gender? gender, CancellationToken cancellationToken)
+    private async Task PublishProfileUpdatedEventsAsync(Domain.Entities.Profile profile, Guid userId, string oldValues, CancellationToken cancellationToken)
     {
-        await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
-
         try
         {
-            var profile = await _profileRepository.GetByUserIdAsync(userId, cancellationToken, tracking: true);
-
-            if (profile == null)
-            {
-                Logger.Warning("Profile update failed: Profile not found - {UserId}", new LogSource(nameof(ProfileService), nameof(UpdateProfileAsync)), userId);
-                throw new ProfileNotFoundException(
-                    $"Profile for user '{userId}' not found",
-                    nameof(ProfileService),
-                    nameof(UpdateProfileAsync));
-            }
-
-            var oldValues = $"Bio: {profile.Bio}, AvatarUrl: {profile.AvatarUrl}, PhoneNumber: {profile.PhoneNumber}, DateOfBirth: {profile.DateOfBirth}, Gender: {profile.Gender}";
-
-            profile.UpdateBio(bio);
-            profile.UpdateAvatar(avatarUrl);
-            profile.UpdatePhoneNumber(phoneNumber);
-            profile.UpdateDateOfBirth(dateOfBirth);
-            profile.UpdateGender(gender);
-            profile.SetAuditInfo(Context.CurrentUser.Id, isUpdate: true);
-
-            await UpdateAsync(profile, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
             var user = await _userRepository.GetByIdAsync(userId, cancellationToken);
             
             if (user != null)
             {
                 var correlationId = Guid.NewGuid().ToString();
                 
-                await _publishEndpoint.Publish(EventEnvelope<NotificationRequestedEvent>.Create(
+                await Context.MessageBus.PublishAsync(EventEnvelope<NotificationRequestedEvent>.Create(
                     eventType: "NotificationRequested",
                     userId: userId,
                     correlationId: correlationId,
@@ -142,7 +143,7 @@ public class ProfileService : GenericService<Domain.Entities.Profile>, IProfileS
                 ), cancellationToken);
             }
 
-            await _publishEndpoint.Publish(new AuditLogEvent(
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
                 ServiceType: "Identity",
                 EntityName: nameof(Domain.Entities.Profile),
                 EntityId: profile.Id.ToString(),
@@ -153,17 +154,10 @@ public class ProfileService : GenericService<Domain.Entities.Profile>, IProfileS
                 IpAddress: Context.CurrentUser.IpAddress,
                 UserAgent: Context.CurrentUser.UserAgent
             ), cancellationToken);
-
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
-
-            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
-
-            return profile.Id;
         }
-        catch
+        catch (Exception eventEx)
         {
-            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
-            throw;
+            Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(ProfileService), nameof(PublishProfileUpdatedEventsAsync)));
         }
     }
 }

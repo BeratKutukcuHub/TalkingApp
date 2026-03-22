@@ -6,9 +6,9 @@ namespace TalkingAppMvp.App.Shared.Application.Handlers;
 public abstract class BaseHandler<TRequest, TResponse, TSource> : IRequestHandler<TRequest, TResponse>
     where TRequest : IRequest<TResponse>
 {
-    protected readonly IHandlerContext Context;
+    protected readonly IServiceContext Context;
 
-    protected BaseHandler(IHandlerContext context)
+    protected BaseHandler(IServiceContext context)
     {
         Context = context;
     }

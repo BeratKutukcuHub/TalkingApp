@@ -16,7 +16,7 @@ public static class MassTransitExtensions
         Assembly[] consumerAssemblies,
         Action<IBusRegistrationConfigurator>? configureBus = null)
     {
-        var rabbitMqConfig = configuration.GetSection("RabbitMq").Get<RabbitMqConfiguration>()
+        var rabbitMqConfig = configuration.GetSection("RABBITMQ").Get<RabbitMqConfiguration>()
             ?? throw new InvalidOperationException("RabbitMq configuration is missing");
 
         services.AddMassTransit(x =>
@@ -33,11 +33,7 @@ public static class MassTransitExtensions
 
             x.UsingRabbitMq((context, cfg) =>
             {
-                cfg.Host(rabbitMqConfig.Host, rabbitMqConfig.Port, rabbitMqConfig.VirtualHost, h =>
-                {
-                    h.Username(rabbitMqConfig.Username);
-                    h.Password(rabbitMqConfig.Password);
-                });
+                cfg.Host(rabbitMqConfig.Host);
                 cfg.UseMessageRetry(r => r.Interval(rabbitMqConfig.RetryCount, TimeSpan.FromSeconds(rabbitMqConfig.RetryInterval)));
                 cfg.ConfigureEndpoints(context);
             });
@@ -55,7 +51,7 @@ public static class MassTransitExtensions
         Action<IBusRegistrationConfigurator>? configureBus,
         Action<IRabbitMqBusFactoryConfigurator, IBusRegistrationContext>? configureRabbitMq)
     {
-        var rabbitMqConfig = configuration.GetSection("RabbitMq").Get<RabbitMqConfiguration>()
+        var rabbitMqConfig = configuration.GetSection("RABBITMQ").Get<RabbitMqConfiguration>()
             ?? throw new InvalidOperationException("RabbitMq configuration is missing");
 
         services.AddMassTransit(x =>
@@ -66,11 +62,7 @@ public static class MassTransitExtensions
 
             x.UsingRabbitMq((context, cfg) =>
             {
-                cfg.Host(rabbitMqConfig.Host, rabbitMqConfig.Port, rabbitMqConfig.VirtualHost, h =>
-                {
-                    h.Username(rabbitMqConfig.Username);
-                    h.Password(rabbitMqConfig.Password);
-                });
+                cfg.Host(rabbitMqConfig.Host);
 
                 cfg.UseMessageRetry(r => r.Interval(rabbitMqConfig.RetryCount, TimeSpan.FromSeconds(rabbitMqConfig.RetryInterval)));
                 configureRabbitMq?.Invoke(cfg, context);

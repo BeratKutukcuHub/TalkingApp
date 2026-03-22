@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using TalkingAppMvp.App.Shared.Domain.Exceptions;
 using TalkingAppMvp.APP.Identity.Application.Features.Profile.Queries_Commands;
 using TalkingAppMvp.APP.TalkingApp.API.Extensions;
@@ -33,6 +34,7 @@ public class ProfileController : ControllerBase
     }
 
     [HttpPut("{userId:guid}")]
+    [EnableRateLimiting("ProfileUpdatePolicy")]
     public async Task<IActionResult> Update([FromRoute] Guid userId, [FromBody] UpdateProfileCommand command, CancellationToken cancellationToken)
     {
         if (userId != command.UserId)

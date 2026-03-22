@@ -1,7 +1,10 @@
 using TalkingAppMvp.App.Shared.Application;
 using TalkingAppMvp.App.Shared.Infrastructure.Extension;
 using TalkingAppMvp.App.Shared.Infrastructure.Configuration;
+using TalkingAppMvp.App.Shared.Infrastructure;
+using TalkingAppMvp.APP.ContextService;
 using TalkingAppMvp.APP.Identity.Application;
+using TalkingAppMvp.APP.Identity.Application.Configuration;
 using TalkingAppMvp.APP.Identity.Infrastructure;
 using TalkingAppMvp.APP.Subscriber.Application;
 using TalkingAppMvp.APP.Subscriber.Infrastructure;
@@ -20,6 +23,9 @@ using TalkingAppMvp.APP.Analytics.Application;
 using TalkingAppMvp.APP.Analytics.Infrastructure;
 using TalkingAppMvp.APP.Message.Application;
 using TalkingAppMvp.APP.Message.Infrastructure;
+using TalkingAppMvp.APP.Message.Application.Interfaces;
+using TalkingAppMvp.APP.Identity.Application.Services;
+using TalkingAppMvp.APP.Order.Application.Services;
 
 namespace TalkingAppMvp.APP.TalkingApp.API.Extensions;
 
@@ -27,6 +33,8 @@ public static class ServiceRegistrationExtension
 {
     public static IServiceCollection AddAllServices(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddContextService(configuration);
+
         services.AddSharedApplication(
             typeof(IdentityApplicationDependencyInjection).Assembly,
             typeof(SubscriberApplicationDependencyInjection).Assembly,
@@ -37,6 +45,8 @@ public static class ServiceRegistrationExtension
             typeof(AnalyticsApplicationDependencyInjection).Assembly,
             typeof(MessageApplicationDependencyInjection).Assembly
         );
+
+        services.AddSharedInfrastructure(configuration);
 
         services.AddIdentityApplication(configuration);
         services.AddIdentityInfrastructure(configuration);
@@ -57,23 +67,26 @@ public static class ServiceRegistrationExtension
         services.AddReportInfrastructure(configuration);
 
         services.AddAnalyticsApplicationServices();
-        services.AddAnalyticsInfrastructureServices(configuration.GetSection("MSSQL").Get<MSSQLConfiguration>()!.ConnectionString);
+        services.AddAnalyticsInfrastructureServices(configuration);
 
         services.AddMessageApplicationServices();
         services.AddMessageInfrastructure(configuration);
         
         services.Configure<IyzicoSettings>(configuration.GetSection("Iyzico"));
+        services.Configure<RefreshTokenConfiguration>(configuration.GetSection("Refresh"));
         services.AddHttpClient<IPaymentGatewayService, IyzicoPaymentGatewayService>();
 
         services.AddMassTransitWithRabbitMq(
             configuration,
             new[]
             {
-                typeof(TalkingAppMvp.APP.Analytics.Application.Consumers.UserRegisteredEventConsumer).Assembly,
-                typeof(TalkingAppMvp.APP.Notification.Application.Consumers.NotificationRequestedEventConsumer).Assembly,
-                typeof(TalkingAppMvp.APP.Report.Application.Consumers.SalesReportEventConsumer).Assembly
+                typeof(Analytics.Application.Consumers.AuditLogEventConsumer).Assembly,
+                typeof(Notification.Application.Consumers.NotificationRequestedEventConsumer).Assembly,
+                typeof(Report.Application.Consumers.SalesReportEventConsumer).Assembly
             }
         );
+
+        services.AddScoped<IOrderQueryService, OrderQueryService>();
 
         return services;
     }

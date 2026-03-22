@@ -15,17 +15,20 @@ public class NotificationRequestedEventConsumer : IConsumer<EventEnvelope<Notifi
     private readonly ITemplateEngine _templateEngine;
     private readonly INotificationLogRepository _notificationLogRepository;
     private readonly ILogSerilog<NotificationRequestedEventConsumer> _logger;
+    private readonly IMessageBus _messageBus;
 
     public NotificationRequestedEventConsumer(
         IEmailService emailService,
         ITemplateEngine templateEngine,
         INotificationLogRepository notificationLogRepository,
-        ILogSerilog<NotificationRequestedEventConsumer> logger)
+        ILogSerilog<NotificationRequestedEventConsumer> logger,
+        IMessageBus messageBus)
     {
         _emailService = emailService;
         _templateEngine = templateEngine;
         _notificationLogRepository = notificationLogRepository;
         _logger = logger;
+        _messageBus = messageBus;
     }
 
     public async Task Consume(ConsumeContext<EventEnvelope<NotificationRequestedEvent>> context)
@@ -53,6 +56,25 @@ public class NotificationRequestedEventConsumer : IConsumer<EventEnvelope<Notifi
             notificationLog.MarkAsSent();
             await _notificationLogRepository.AddAsync(notificationLog, context.CancellationToken);
 
+            try
+            {
+                await _messageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Notification",
+                    EntityName: nameof(NotificationLog),
+                    EntityId: notificationLog.Id.ToString(),
+                    Action: "SENT",
+                    OldValues: null,
+                    NewValues: $"Type: {notification.NotificationType}, RecipientEmail: {notification.RecipientEmail}",
+                    UserId: notification.UserId,
+                    IpAddress: null,
+                    UserAgent: null
+                ), context.CancellationToken);
+            }
+            catch (Exception auditEx)
+            {
+                _logger.Error($"Audit log publishing failed: {auditEx.Message}", auditEx, logSource);
+            }
+
             _logger.Information(
                 $"Successfully processed notification request for user {notification.UserId}, Type: {notification.NotificationType}, CorrelationId: {correlationId}",
                 logSource
@@ -62,6 +84,25 @@ public class NotificationRequestedEventConsumer : IConsumer<EventEnvelope<Notifi
         {
             notificationLog.MarkAsFailed(ex.Message);
             await _notificationLogRepository.AddAsync(notificationLog, context.CancellationToken);
+
+            try
+            {
+                await _messageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Notification",
+                    EntityName: nameof(NotificationLog),
+                    EntityId: notificationLog.Id.ToString(),
+                    Action: "FAILED",
+                    OldValues: null,
+                    NewValues: $"Type: {notification.NotificationType}, ErrorMessage: {ex.Message}",
+                    UserId: notification.UserId,
+                    IpAddress: null,
+                    UserAgent: null
+                ), context.CancellationToken);
+            }
+            catch (Exception auditEx)
+            {
+                _logger.Error($"Audit log publishing failed: {auditEx.Message}", auditEx, logSource);
+            }
 
             _logger.Error(
                 $"Failed to process notification request for user {notification.UserId}, Type: {notification.NotificationType}, CorrelationId: {correlationId}",

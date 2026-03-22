@@ -7,10 +7,10 @@ using TalkingAppMvp.App.Shared.Application.Providers;
 using TalkingAppMvp.App.Shared.Application.Services;
 using MediatR;
 using TalkingAppMvp.App.Shared.Application.Enums;
-using TalkingAppMvp.APP.Subscriber.Application.Features.Subscription.Queries_Commands;
 using TalkingAppMvp.App.Shared.Application.Events.Message;
 using TalkingAppMvp.App.Shared.Application.Events.Subscriber;
-using MassTransit;
+using TalkingAppMvp.App.Shared.Domain.Exceptions;
+
 
 namespace TalkingAppMvp.APP.Message.Application.Services;
 
@@ -18,48 +18,52 @@ public class RoomService : GenericService<Room>, IRoomService
 {
     private readonly IRoomRepository _repository;
     private readonly IRoomMemberRepository _roomMemberRepository;
-    private readonly IMediator _mediator;
-    private readonly IPublishEndpoint _publishEndpoint;
+    private readonly ISubscriptionQueryService _subscriptionQueryService;
+    
 
     public RoomService(
         IRoomRepository repository,
         IRoomMemberRepository roomMemberRepository,
+        ISubscriptionQueryService subscriptionQueryService,
         IServiceContext context,
-        ILogSerilog<Room> logger,
-        IMediator mediator,
-        IPublishEndpoint publishEndpoint)
+        ILogSerilog<Room> logger)
         : base(repository, context, logger)
     {
         _repository = repository;
         _roomMemberRepository = roomMemberRepository;
-        _mediator = mediator;
-        _publishEndpoint = publishEndpoint;
+        _subscriptionQueryService = subscriptionQueryService;
+        
     }
 
-    public async Task<Room> CreateRoomAsync(string name, RoomType type, Guid createdBy, CancellationToken cancellationToken = default)
+    public async Task<Room> CreateRoomAsync(string name, RoomType type, Guid createdBy, string? avatar = null, CancellationToken cancellationToken = default)
     {
         var logSource = new LogSource(nameof(RoomService), nameof(CreateRoomAsync));
         Logger.Information($"Creating room: {name}, type: {type}, creator: {createdBy}", logSource);
 
         try
         {
-            var usageCheckCommand = new UpdateSubscriberUsageCommand(
-                Context.CurrentUser.Id,
-                Context.CurrentUser.PlanId,
-                UsageType.RoomCreated
-            );
+            var usage = await _subscriptionQueryService
+                .GetUserSubscriptionUsageAsync(Context.CurrentUser.Id, cancellationToken);
 
-            var usageResult = await _mediator.Send(usageCheckCommand, cancellationToken);
-
-            if (!usageResult.Success)
+            if (usage == null)
             {
-                Logger.Warning($"Room creation limit exceeded for user: {createdBy}. {usageResult.ErrorMessage}", logSource);
-                throw new InvalidOperationException(usageResult.ErrorMessage ?? "Room creation limit exceeded");
+                throw new UsageLimitExceededException(
+                    "Subscription not found",
+                    nameof(RoomService),
+                    nameof(CreateRoomAsync));
+            }
+
+            if (usage.CurrentRoomCreatedUsage >= usage.MaxRooms)
+            {
+                throw new UsageLimitExceededException(
+                    $"Room creation limit exceeded. Current: {usage.CurrentRoomCreatedUsage}, Max: {usage.MaxRooms}",
+                    nameof(RoomService),
+                    nameof(CreateRoomAsync));
             }
 
             await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
 
-            var room = Room.Create(name, type, createdBy);
+            var room = Room.Create(name, type, createdBy, avatar);
             await _repository.AddAsync(room, cancellationToken);
 
             var creatorMember = RoomMember.Create(room.Id, createdBy, MemberRole.Owner);
@@ -67,22 +71,40 @@ public class RoomService : GenericService<Room>, IRoomService
 
             room.IncrementMemberCount();
 
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
 
-            await _publishEndpoint.Publish(new RoomCreatedEvent(
-                Context.CurrentUser.Id,
-                Context.CurrentUser.PlanId,
-                DateTime.UtcNow,
-                room.Id
-            ), cancellationToken);
+            try
+            {
+                await Context.MessageBus.PublishAsync(new RoomCreatedEvent(
+                    Context.CurrentUser.Id,
+                    Context.CurrentUser.PlanId,
+                    DateTime.UtcNow,
+                    room.Id
+                ), cancellationToken);
 
-            await _publishEndpoint.Publish(new RoomCreatedAnalyticEvent(
-                createdBy,
-                room.Id,
-                type.ToString(),
-                DateTime.UtcNow
-            ), cancellationToken);
+                await Context.MessageBus.PublishAsync(new RoomCreatedAnalyticEvent(
+                    createdBy,
+                    room.Id,
+                    type.ToString(),
+                    DateTime.UtcNow
+                ), cancellationToken);
+
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Message",
+                    EntityName: nameof(Room),
+                    EntityId: room.Id.ToString(),
+                    Action: "CREATE",
+                    OldValues: null,
+                    NewValues: $"Name: {name}, Type: {type}, CreatedBy: {createdBy}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, logSource);
+            }
 
             Logger.Information($"Successfully created room: {room.Id}", logSource);
             return room;
@@ -127,11 +149,32 @@ public class RoomService : GenericService<Room>, IRoomService
             await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
 
             var room = await GetRoomByIdAsync(roomId, cancellationToken);
+            var oldName = room.Name;
+            
             room.UpdateName(newName);
 
             await _repository.UpdateAsync(room, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
+
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
+
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Message",
+                    EntityName: nameof(Room),
+                    EntityId: roomId.ToString(),
+                    Action: "UPDATE_NAME",
+                    OldValues: $"Name: {oldName}",
+                    NewValues: $"Name: {newName}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, logSource);
+            }
 
             Logger.Information($"Successfully updated room name: {roomId}", logSource);
         }
@@ -156,8 +199,27 @@ public class RoomService : GenericService<Room>, IRoomService
             room.Deactivate();
 
             await _repository.UpdateAsync(room, cancellationToken);
-            await Context.UnitOfWork.SaveChangesAsync(cancellationToken);
+
             await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
+
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Message",
+                    EntityName: nameof(Room),
+                    EntityId: roomId.ToString(),
+                    Action: "DEACTIVATE",
+                    OldValues: null,
+                    NewValues: "IsActive: false",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, logSource);
+            }
 
             Logger.Information($"Successfully deactivated room: {roomId}", logSource);
         }
@@ -168,4 +230,112 @@ public class RoomService : GenericService<Room>, IRoomService
             throw;
         }
     }
+
+    public async Task<Room> CreateRoomDirectAsync(string name, RoomType type, Guid createdBy, string? avatar = null, CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomService), nameof(CreateRoomDirectAsync));
+        Logger.Information($"Creating room directly: {name}, type: {type}, creator: {createdBy}", logSource);
+
+        try
+        {
+            await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+
+            var room = Room.Create(name, type, createdBy, avatar);
+            await _repository.AddAsync(room, cancellationToken);
+
+            var creatorMember = RoomMember.Create(room.Id, createdBy, MemberRole.Owner);
+            await _roomMemberRepository.AddAsync(creatorMember, cancellationToken);
+
+            room.IncrementMemberCount();
+
+            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
+
+            Logger.Information($"Successfully created room directly: {room.Id}", logSource);
+            return room;
+        }
+        catch (Exception ex)
+        {
+            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
+            Logger.Error($"Error creating room directly: {ex.Message}", ex, logSource);
+            throw;
+        }
+    }
+
+    public async Task<List<Room>> GetAllRoomsAsync(CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomService), nameof(GetAllRoomsAsync));
+        Logger.Information("Getting all rooms", logSource);
+
+        return await _repository.GetAllAsync(cancellationToken);
+    }
+
+    public async Task ActivateRoomAsync(Guid roomId, CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomService), nameof(ActivateRoomAsync));
+        Logger.Information($"Activating room: {roomId}", logSource);
+
+        try
+        {
+            await Context.UnitOfWork.BeginTransactionAsync(cancellationToken);
+
+            var room = await GetRoomByIdAsync(roomId, cancellationToken);
+            room.Activate();
+
+            await _repository.UpdateAsync(room, cancellationToken);
+
+            await Context.UnitOfWork.CommitTransactionAsync(cancellationToken);
+
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Message",
+                    EntityName: nameof(Room),
+                    EntityId: roomId.ToString(),
+                    Action: "ACTIVATE",
+                    OldValues: null,
+                    NewValues: "IsActive: true",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, logSource);
+            }
+
+            Logger.Information($"Successfully activated room: {roomId}", logSource);
+        }
+        catch (Exception ex)
+        {
+            await Context.UnitOfWork.RollbackTransactionAsync(cancellationToken);
+            Logger.Error($"Error activating room: {ex.Message}", ex, logSource);
+            throw;
+        }
+    }
+
+    public async Task<RoomStatisticsResult> GetRoomStatisticsAsync(CancellationToken cancellationToken = default)
+    {
+        var logSource = new LogSource(nameof(RoomService), nameof(GetRoomStatisticsAsync));
+        Logger.Information("Getting room statistics", logSource);
+
+        var totalRooms = await _repository.GetTotalRoomCountAsync(cancellationToken);
+        var activeRooms = await _repository.GetActiveRoomCountAsync(cancellationToken);
+        var privateRooms = await _repository.GetPrivateRoomCountAsync(cancellationToken);
+        var publicRooms = totalRooms - privateRooms;
+        var roomsByType = await _repository.GetRoomsByTypeAsync(cancellationToken);
+        var totalMembers = await _roomMemberRepository.GetTotalMemberCountAsync(cancellationToken);
+        var averageMessages = await _repository.GetAverageMessagesPerRoomAsync(cancellationToken);
+
+        return new RoomStatisticsResult(
+            totalRooms,
+            activeRooms,
+            privateRooms,
+            publicRooms,
+            roomsByType,
+            totalMembers,
+            averageMessages
+        );
+    }
 }
+

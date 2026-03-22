@@ -1,4 +1,4 @@
-using MassTransit;
+
 using TalkingAppMvp.App.Shared.Application.Events;
 using TalkingAppMvp.App.Shared.Application.Events.Message;
 using TalkingAppMvp.App.Shared.Application.Interfaces;
@@ -17,21 +17,20 @@ public class OrderService : GenericService<Domain.Entities.Order>, IOrderService
     private readonly IOrderRepository _orderRepository;
     private readonly IRedisCache _redisCache;
     private readonly IPaymentGatewayService _paymentGatewayService;
-    private readonly IPublishEndpoint _publishEndpoint;
+    
 
     public OrderService(
         IOrderRepository orderRepository,
         IServiceContext context,
         ILogSerilog<Domain.Entities.Order> logger,
         IRedisCache redisCache,
-        IPaymentGatewayService paymentGatewayService,
-        IPublishEndpoint publishEndpoint) 
+        IPaymentGatewayService paymentGatewayService) 
         : base(orderRepository, context, logger)
     {
         _orderRepository = orderRepository;
         _redisCache = redisCache;
         _paymentGatewayService = paymentGatewayService;
-        _publishEndpoint = publishEndpoint;
+        
     }
 
     public async Task<List<Domain.Entities.Order>> GetUserOrdersAsync(Guid userId, CancellationToken cancellationToken)
@@ -57,7 +56,7 @@ public class OrderService : GenericService<Domain.Entities.Order>, IOrderService
             throw new InvalidOperationException($"User profile not found in cache for user: {userId}");
         }
 
-        var conversationId = Guid.NewGuid().ToString();
+        var conversationId = Context.CurrentUser.CorrelationId.ToString();
         
         var order = new Domain.Entities.Order(
             userId,
@@ -69,18 +68,6 @@ public class OrderService : GenericService<Domain.Entities.Order>, IOrderService
 
         await AddAsync(order, cancellationToken);
 
-        await _publishEndpoint.Publish(new AuditLogEvent(
-            ServiceType: "Order",
-            EntityName: nameof(Domain.Entities.Order),
-            EntityId: order.Id.ToString(),
-            Action: "CREATE",
-            OldValues: null,
-            NewValues: $"Order created for Plan: {command.PlanName}, Amount: {command.PlanPrice}",
-            UserId: Context.CurrentUser.Id,
-            IpAddress: Context.CurrentUser.IpAddress,
-            UserAgent: Context.CurrentUser.UserAgent
-        ), cancellationToken);
-
         var paymentResult = await _paymentGatewayService.InitializePaymentAsync(
             conversationId,
             command.PlanPrice,
@@ -89,7 +76,6 @@ public class OrderService : GenericService<Domain.Entities.Order>, IOrderService
             userProfile.Name,
             userProfile.Surname,
             userProfile.Email,
-            userProfile.Phone,
             userProfile.Address,
             userProfile.City,
             userProfile.Country,
@@ -106,6 +92,26 @@ public class OrderService : GenericService<Domain.Entities.Order>, IOrderService
         await UpdateAsync(order, cancellationToken);
 
         Logger.Information("Order created successfully with payment URL - OrderId: {OrderId}", new LogSource(nameof(OrderService), nameof(CreateOrderAsync)), order.Id);
+
+        // Event publishing after successful creation
+        try
+        {
+            await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                ServiceType: "Order",
+                EntityName: nameof(Domain.Entities.Order),
+                EntityId: order.Id.ToString(),
+                Action: "CREATE",
+                OldValues: null,
+                NewValues: $"Order created for Plan: {command.PlanName}, Amount: {command.PlanPrice}",
+                UserId: Context.CurrentUser.Id,
+                IpAddress: Context.CurrentUser.IpAddress,
+                UserAgent: Context.CurrentUser.UserAgent
+            ), cancellationToken);
+        }
+        catch (Exception eventEx)
+        {
+            Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(OrderService), nameof(CreateOrderAsync)));
+        }
 
         return new CreateOrderResponse(
             order.Id,
@@ -162,17 +168,25 @@ public class OrderService : GenericService<Domain.Entities.Order>, IOrderService
             order.UpdateStatus(newStatus);
             await UpdateAsync(order, cancellationToken);
 
-            await _publishEndpoint.Publish(new AuditLogEvent(
-                ServiceType: "Order",
-                EntityName: nameof(Domain.Entities.Order),
-                EntityId: order.Id.ToString(),
-                Action: "UpdateStatus",
-                OldValues: null,
-                NewValues: $"Status changed to {newStatus}",
-                UserId: Context.CurrentUser.Id,
-                IpAddress: Context.CurrentUser.IpAddress,
-                UserAgent: Context.CurrentUser.UserAgent
-            ), cancellationToken);
+            // Event publishing after successful update
+            try
+            {
+                await Context.MessageBus.PublishAsync(new AuditLogEvent(
+                    ServiceType: "Order",
+                    EntityName: nameof(Domain.Entities.Order),
+                    EntityId: order.Id.ToString(),
+                    Action: "UpdateStatus",
+                    OldValues: null,
+                    NewValues: $"Status changed to {newStatus}",
+                    UserId: Context.CurrentUser.Id,
+                    IpAddress: Context.CurrentUser.IpAddress,
+                    UserAgent: Context.CurrentUser.UserAgent
+                ), cancellationToken);
+            }
+            catch (Exception eventEx)
+            {
+                Logger.Error($"Event publishing failed: {eventEx.Message}", eventEx, new LogSource(nameof(OrderService), nameof(UpdateOrderStatusAsync)));
+            }
         }
         catch (InvalidOperationException ex)
         {
@@ -180,4 +194,10 @@ public class OrderService : GenericService<Domain.Entities.Order>, IOrderService
             throw new InvalidOrderStatusException(order.Status, newStatus, nameof(OrderService), nameof(UpdateOrderStatusAsync));
         }
     }
+
+    public async Task<List<Domain.Entities.Order>> GetExpiredPendingOrdersAsync(DateTime timeoutThreshold, CancellationToken cancellationToken = default)
+    {
+        return await _orderRepository.GetExpiredPendingOrdersAsync(timeoutThreshold, cancellationToken);
+    }
 }
+
